@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PARTICLE EMPIRE</title>
-<link href="https://fonts.googleapis.com/css2?family=VT323&family=IBM+Plex+Mono:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=VT323&family=Press+Start+2P&family=IBM+Plex+Mono:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
   :root {
     --amber: #e8891e;
@@ -596,6 +596,163 @@
     box-shadow: 0 0 10px var(--a30); pointer-events: none;
   }
 
+
+  /* ═══════════════════════════════════════════════════════════
+     CONSOLE LOOK  (branch: console-look)
+     Chunky pixel display type, amber title bars with scanline
+     texture, boxed readout tiles, filled primary buttons,
+     all inside a rounded monitor housing.
+     ═══════════════════════════════════════════════════════════ */
+  :root {
+    --ink: #140d05;
+    --px: 'Press Start 2P', monospace;
+    --vt: 'VT323', monospace;
+    --stripes: repeating-linear-gradient(0deg, rgba(20,13,5,0.22) 0 1px, transparent 1px 3px);
+    --glow-txt: 0 0 3px var(--amber), 0 0 12px rgba(232,137,30,0.45);
+  }
+  body { background: #050403; font-family: var(--vt); font-size: 14px; }
+  body::before, body::after { display: none; }
+
+  /* Monitor housing around the whole screen */
+  .housing {
+    position: fixed; inset: 10px;
+    border-radius: 40px;
+    padding: 16px;
+    background: linear-gradient(180deg, #221d16 0%, #17130e 55%, #110e0a 100%);
+    box-shadow:
+      inset 0 0 0 2px #30291f,
+      inset 0 2px 1px rgba(255,220,170,0.07),
+      0 0 0 1px #000,
+      0 24px 60px rgba(0,0,0,0.6);
+  }
+  .screen {
+    width: 100%; height: 100%;
+    border-radius: 26px;
+    background: #0b0805;
+    box-shadow: inset 0 0 0 2px #000, inset 0 0 90px rgba(0,0,0,0.8);
+    grid-template-rows: 62px 1fr 32px;
+    gap: 8px;
+    padding: 16px;
+  }
+  /* Scanlines and phosphor glow now live on the screen glass */
+  .screen::before {
+    content: ''; position: absolute; inset: 0; border-radius: inherit;
+    background: repeating-linear-gradient(0deg, transparent 0 2px, rgba(0,0,0,0.16) 2px 3px);
+    pointer-events: none; z-index: 9000;
+  }
+  .screen::after {
+    content: ''; position: absolute; inset: 0; border-radius: inherit;
+    background: radial-gradient(ellipse at center, rgba(232,137,30,0.06) 0%, rgba(232,137,30,0.025) 40%, transparent 85%);
+    box-shadow: inset 0 0 120px rgba(0,0,0,0.45);
+    pointer-events: none; z-index: 8999;
+  }
+
+  /* ── Top row: readout tiles ── */
+  .top-bar { border: none; background: none; padding: 0; gap: 8px; align-items: stretch; }
+  .tile {
+    border: 1.5px solid var(--a45);
+    background: rgba(232,137,30,0.03);
+    padding: 5px 12px 6px;
+    display: flex; flex-direction: column; justify-content: space-between;
+    min-width: 0;
+  }
+  .tile-sys { flex: 1.25 1 0; }
+  .tile-clock { flex: 1 1 0; }
+  .tile-sig { flex: 2.2 1 0; }
+  .tile-stat { flex: 1 1 0; }
+  .t-lbl { font-family: var(--vt); font-size: 15px; line-height: 1; letter-spacing: 1px; color: var(--a60); }
+  .t-val { font-family: var(--vt); font-size: 36px; line-height: 0.8; color: var(--amber-hi); text-shadow: var(--glow-txt); display: flex; align-items: center; }
+  .t-px { font-family: var(--px); font-size: 12px; letter-spacing: 2px; line-height: 1; color: var(--amber-hi); text-shadow: var(--glow-txt); white-space: nowrap; }
+  .t-sub { font-family: var(--vt); font-size: 14px; line-height: 1; letter-spacing: 1px; color: var(--a45); }
+  .tile-sig .seg-strip { gap: 3px; }
+  .tile-sig .seg-strip .ss { width: 14px; height: 14px; }
+  .tile .tb-dot { width: 10px; height: 10px; border-radius: 0; margin-right: 10px; }
+
+  /* ── Rail modules: tile labels, no boxed header ── */
+  .panel { border: 1.5px solid var(--a45); background: rgba(232,137,30,0.025); }
+  .panel-h {
+    font-family: var(--vt); font-size: 15px; letter-spacing: 1px; line-height: 1;
+    color: var(--a60); padding: 5px 9px 1px; border-bottom: none; background: none;
+  }
+  .panel-h span:last-child { color: var(--a45); }
+  .panel-b { padding: 6px 9px 9px; }
+
+  .num-big { font-family: var(--vt); font-size: 34px; font-weight: 400; line-height: 0.85; color: var(--amber-hi); text-shadow: var(--glow-txt); }
+  .num-lbl { font-family: var(--vt); font-size: 13px; letter-spacing: 1px; color: var(--a45); }
+
+  /* Segmented level meters */
+  .meter { margin-bottom: 6px; }
+  .meter-lbl { font-size: 13px; line-height: 1; color: var(--a60); margin-bottom: 3px; }
+  .meter-track { height: 9px; }
+  .meter-track {
+    height: 10px; border: none;
+    background: repeating-linear-gradient(90deg, rgba(232,137,30,0.14) 0 8px, transparent 8px 10px);
+  }
+  .meter-fill {
+    background: repeating-linear-gradient(90deg, var(--amber) 0 8px, transparent 8px 10px);
+    box-shadow: none; filter: drop-shadow(0 0 3px rgba(232,137,30,0.55));
+  }
+
+  /* Buttons: outlined, lit ones filled amber with dark text */
+  .btn-grid { gap: 5px; }
+  .btn { height: 24px; border: 1.5px solid var(--a45); font-family: var(--vt); font-size: 16px; color: var(--a60); }
+  .btn.lit { background: var(--stripes), var(--amber); border-color: var(--amber); color: var(--ink); box-shadow: 0 0 8px rgba(232,137,30,0.35); }
+
+  .ind { font-family: var(--vt); font-size: 15px; color: var(--a60); }
+  .ind-dot { width: 10px; height: 10px; border-width: 1.5px; }
+
+  .gg-cell, .sh-cell { border-width: 1.5px; font-size: 16px; }
+
+  .seg-strip .ss { width: 8px; height: 8px; }
+  .vbars .vb { background: repeating-linear-gradient(0deg, var(--amber) 0 3px, transparent 3px 5px); }
+
+  .cf-c { width: 20px; height: 20px; border-width: 2px !important; }
+
+  /* ── Discipline panels: amber title bars, inner screen, filled ENTER button ── */
+  .device-nav { gap: 22px; }
+  .device-panel {
+    border: 1.5px solid var(--a45);
+    background: rgba(232,137,30,0.02);
+    outline: 1.5px solid transparent; outline-offset: 3px;
+    transition: border-color 0.25s, outline-color 0.25s, box-shadow 0.25s;
+  }
+  .device-panel:hover {
+    border-color: var(--amber); outline-color: var(--a60);
+    background: rgba(232,137,30,0.04);
+    box-shadow: 0 0 22px rgba(232,137,30,0.18);
+  }
+  .device-head {
+    background: var(--stripes), var(--amber);
+    border-bottom: none; padding: 8px 10px;
+    box-shadow: 0 0 14px rgba(232,137,30,0.25);
+  }
+  .device-head .dh-label { font-family: var(--px); font-size: 11px; letter-spacing: 2px; color: var(--ink); text-shadow: none; }
+  .device-head .dh-idx { font-family: var(--px); font-size: 8px; letter-spacing: 1px; color: rgba(20,13,5,0.7); }
+  .device-panel:hover .device-head { background: var(--stripes), var(--amber-hi); }
+  .device-panel:hover .dh-label { color: var(--ink); }
+  .device-panel:hover .dh-idx { color: rgba(20,13,5,0.8); }
+  .device-body { margin: 10px 10px 0; padding: 12px; border: 1px solid var(--a20); }
+  .device-foot { border-top: none; padding: 10px; font-family: var(--vt); font-size: 16px; color: var(--a60); }
+  .device-foot .df-enter {
+    font-family: var(--vt); font-size: 17px; letter-spacing: 1px;
+    color: var(--amber); border: 1.5px solid var(--a60); padding: 2px 12px;
+    transition: background 0.2s, color 0.2s, box-shadow 0.2s;
+  }
+  .device-panel:hover .df-enter {
+    background: var(--stripes), var(--amber); color: var(--ink);
+    border-color: var(--amber); text-shadow: none; box-shadow: 0 0 10px rgba(232,137,30,0.45);
+  }
+
+  /* ── Bottom row: dim key chips ── */
+  .bot-bar { border: none; background: none; padding: 0 2px; gap: 10px; }
+  .bb-item { font-family: var(--vt); font-size: 15px; letter-spacing: 1px; color: var(--a45); background: rgba(232,137,30,0.08); padding: 3px 9px; }
+  .bb-line { background: var(--a20); }
+
+  @media (max-width: 1100px) {
+    .housing { inset: 0; border-radius: 0; padding: 8px; }
+    .tile-sig { display: none; }
+  }
+
   @media (max-width: 1100px) {
     .screen { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
     .left-rail, .right-rail { display: none; }
@@ -604,21 +761,28 @@
 </style>
 </head>
 <body>
+<div class="housing">
 <div class="screen">
 
   <!-- ═══ TOP BAR ═══ -->
   <div class="top-bar">
-    <span class="tb-dot"></span>
-    <span class="tb-name">PARTICLE EMPIRE</span>
-    <div class="tb-line"></div>
-    <span class="tb-item">SESSION #0812</span>
-    <div class="tb-line"></div>
-    <div class="seg-strip" id="topSeg"></div>
-    <div class="tb-line"></div>
-    <span class="tb-item" id="clock">12:05:23</span>
-    <div class="tb-line"></div>
-    <span class="tb-item">CONNECTED</span>
-    <span class="tb-dot"></span>
+    <div class="tile tile-sys">
+      <span class="t-lbl">SYSTEM</span>
+      <span class="t-px">PARTICLE EMPIRE</span>
+      <span class="t-sub">SESSION #0812</span>
+    </div>
+    <div class="tile tile-clock">
+      <span class="t-lbl" id="dateLbl">---</span>
+      <span class="t-val" id="clock">12:05:23</span>
+    </div>
+    <div class="tile tile-sig">
+      <span class="t-lbl">SIGNAL</span>
+      <div class="seg-strip" id="topSeg"></div>
+    </div>
+    <div class="tile tile-stat">
+      <span class="t-lbl">STATUS</span>
+      <span class="t-val"><span class="tb-dot"></span>CONNECTED</span>
+    </div>
   </div>
 
   <!-- ═══ LEFT RAIL ═══ -->
@@ -958,6 +1122,7 @@
   </div>
 
 </div>
+</div>
 
 <script>
   // ── Shared 30fps throttle ──────────────────────────────
@@ -976,6 +1141,14 @@
     }
     requestAnimationFrame(loop);
   }
+
+  (function dateLabel(){
+    const n=new Date();
+    const d=['SUN','MON','TUE','WED','THU','FRI','SAT'][n.getDay()];
+    const m=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'][n.getMonth()];
+    const el=document.getElementById('dateLbl'); if(el) el.textContent=d+', '+m+' '+n.getDate();
+    setTimeout(dateLabel, 60000);
+  })();
 
   setInterval(()=>{
     const n=new Date();
@@ -1110,7 +1283,7 @@
 
   // Seg strips
   function buildSeg(id,n){ const s=document.getElementById(id); for(let i=0;i<n;i++){const d=document.createElement('div'); d.className='ss'; s.appendChild(d);} setInterval(()=>{ s.querySelectorAll('.ss').forEach(d=>d.classList.toggle('on',Math.random()>0.5)); },400); }
-  buildSeg('topSeg',10); buildSeg('botSeg1',10); buildSeg('botSeg2',10);
+  buildSeg('topSeg',24); buildSeg('botSeg1',10); buildSeg('botSeg2',10);
 
   // Cycling numbers
   setInterval(()=>{
@@ -1162,14 +1335,28 @@
       const W = c.width, H = c.height;
       ctx.clearRect(0, 0, W, H);
 
-      // Draw PARTICLE EMPIRE text
-      const fontSize = Math.floor(H * 0.22);
-      ctx.font = '400 ' + fontSize + 'px VT323, monospace';
-      ctx.fillStyle = 'rgba(232,137,30,1.0)';
-      ctx.textAlign = 'center';
+      // Draw PARTICLE EMPIRE text: chunky pixel face, glow, blinking block cursor
+      const TITLE = 'PARTICLE EMPIRE';
+      const fontSize = Math.floor(Math.min(H * 0.16, W * 0.84 / 17));
+      ctx.font = '400 ' + fontSize + 'px "Press Start 2P", monospace';
+      ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.letterSpacing = '6px';
-      ctx.fillText('PARTICLE EMPIRE', W / 2, H / 2);
+      ctx.letterSpacing = Math.round(fontSize * 0.04) + 'px';
+      const textW = ctx.measureText(TITLE).width;
+      const curW = fontSize * 0.7, gap = fontSize * 0.45;
+      const x0 = (W - (textW + gap + curW)) / 2;
+      const ty = H / 2;
+      ctx.shadowColor = 'rgba(232,137,30,0.75)';
+      ctx.shadowBlur = fontSize * 0.45;
+      ctx.fillStyle = 'rgba(232,137,30,1.0)';
+      ctx.fillText(TITLE, x0, ty);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = 'rgba(255,190,100,0.9)';
+      ctx.fillText(TITLE, x0, ty);
+      if (Math.floor(performance.now() / 530) % 2 === 0) {
+        ctx.fillStyle = 'rgba(232,137,30,0.85)';
+        ctx.fillRect(x0 + textW + gap, ty - fontSize * 0.55, curW, fontSize * 1.05);
+      }
 
       // Update and draw particles
       const centerX = 0.5, centerY = 0.5;
