@@ -750,6 +750,11 @@
   .bb-item { font-family: var(--vt); font-size: 15px; letter-spacing: 1px; color: var(--a45); background: rgba(255,176,0,0.08); padding: 3px 9px; }
   .bb-line { background: var(--a20); }
 
+  /* Data Stream: canvas grid with equal space on all four sides */
+  .ds-panel { display: flex; flex-direction: column; }
+  .ds-body { flex: 1 1 auto; min-height: 0; padding: 9px; }
+  .ds-body canvas { display: block; width: 100%; height: 100%; filter: drop-shadow(0 0 3px rgba(255,176,0,0.35)); }
+
   @media (max-width: 1100px) {
     .housing { inset: 0; border-radius: 0; padding: 8px; }
     .tile-sig { display: none; }
@@ -795,9 +800,9 @@
         <div class="num-row"><div><div class="num-big" id="lc2">03.35</div><div class="num-lbl">AST/TRE</div></div><div><div class="num-big" id="lc3">191E</div><div class="num-lbl">SKR13</div></div></div>
       </div>
     </div>
-    <div class="panel" style="flex:1.4 1 0;">
-      <div class="panel-h"><span>WAVEFORM</span><span id="wfg">24833</span></div>
-      <div class="panel-b" style="padding:4px; height:calc(100% - 22px);"><canvas class="cv" id="oscL" style="height:100%;"></canvas></div>
+    <div class="panel ds-panel" style="flex:1.5 1 0;">
+      <div class="panel-h"><span>DATA STREAM</span><span id="dsTag">ACT</span></div>
+      <div class="panel-b ds-body"><canvas id="dataStream"></canvas></div>
     </div>
     <div class="panel" style="flex:1.6 1 0;">
       <div class="panel-h"><span>LIGHT STUDIES</span><span>EXP</span></div>
@@ -820,9 +825,9 @@
         </div>
       </div>
     </div>
-    <div class="panel" style="flex:1.5 1 0;">
-      <div class="panel-h"><span>DATA STREAM</span><span>ACT</span></div>
-      <div class="panel-b" style="height:calc(100% - 22px);"><div class="matrix-v" id="matrixV"></div></div>
+    <div class="panel" style="flex:1.4 1 0;">
+      <div class="panel-h"><span>WAVEFORM</span><span id="wfg">24833</span></div>
+      <div class="panel-b" style="padding:4px; height:calc(100% - 22px);"><canvas class="cv" id="oscL" style="height:100%;"></canvas></div>
     </div>
   </div>
 
@@ -1050,6 +1055,14 @@
 
   <!-- ═══ RIGHT RAIL ═══ -->
   <div class="right-rail">
+    <div class="panel" style="flex:1.5 1 0;">
+      <div class="panel-h"><span>SCOPE</span><span id="scopeVal">XY</span></div>
+      <div class="panel-b" style="padding:0; height:calc(100% - 22px); position:relative;"><canvas class="cv" id="scopeC" style="height:100%;"></canvas></div>
+    </div>
+    <div class="panel" style="flex:1 1 0;">
+      <div class="panel-h"><span>OUTPUT</span><span>LVL</span></div>
+      <div class="panel-b" style="height:calc(100% - 22px);"><div class="vbars" id="vbars"></div></div>
+    </div>
     <div class="panel" style="flex:1.1 1 0;">
       <div class="panel-h"><span>ALIGNMENT</span><span>REF</span></div>
       <div class="panel-b" style="padding:0; height:calc(100% - 22px); position:relative;">
@@ -1098,14 +1111,6 @@
           <div class="ind"><span class="ind-dot on" id="c2"></span> LOOPER · SYNC</div>
         </div>
       </div>
-    </div>
-    <div class="panel" style="flex:1.5 1 0;">
-      <div class="panel-h"><span>SCOPE</span><span id="scopeVal">XY</span></div>
-      <div class="panel-b" style="padding:0; height:calc(100% - 22px); position:relative;"><canvas class="cv" id="scopeC" style="height:100%;"></canvas></div>
-    </div>
-    <div class="panel" style="flex:1 1 0;">
-      <div class="panel-h"><span>OUTPUT</span><span>LVL</span></div>
-      <div class="panel-b" style="height:calc(100% - 22px);"><div class="vbars" id="vbars"></div></div>
     </div>
   </div>
 
@@ -1265,14 +1270,150 @@
     raf30(tick);
   })();
 
-  // Vertical dot matrix — left rail
+  // ═══ DATA STREAM — a grid that talks in patterns ═══
+  // The grid writes one pattern after another. Patterns come in short
+  // phrases (quick changes, like syllables), then hold for a pause, then
+  // a new phrase starts. Each change sweeps across the grid with a small
+  // flash on squares that switch on, so it reads like it is transmitting.
   (function(){
-    const m=document.getElementById('matrixV'); if(!m) return;
-    const n=90; const cells=[];
-    for(let i=0;i<n;i++){ const c=document.createElement('div'); c.className='mc'; m.appendChild(c);
-      cells.push({el:c, speed:0.005+Math.random()*0.06, phase:Math.random()*6.28, min:Math.random()*0.1, max:0.3+Math.random()*0.55}); }
-    function tick(){ for(const c of cells){ c.phase+=c.speed; const v=Math.sin(c.phase)*0.5+0.5; const a=c.min+v*(c.max-c.min); c.el.style.background='rgba(255,176,0,'+a.toFixed(3)+')'; } }
-    raf30(tick);
+    const c = document.getElementById('dataStream'); if(!c) return;
+    const ctx = c.getContext('2d');
+    const TARGET = 180;   // about twice the old 90 squares
+    const GAP = 2;        // px between squares
+    let cols = 0, rows = 0, cell = 0, gx = GAP, gy = GAP, dpr = 1;
+    let cur, tgt, wait, flash;
+    let hold = 0, phrase = 0, last = -1;
+
+    function rnd(x, y, seed){
+      const v = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453;
+      return v - Math.floor(v);
+    }
+
+    // Squares fill the canvas edge to edge; the panel padding gives the
+    // equal margin. Gaps stretch a fraction of a pixel to make it exact.
+    function layout(){
+      dpr = window.devicePixelRatio || 1;
+      const W = c.clientWidth, H = c.clientHeight;
+      if(!W || !H) return;
+      c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+      const s0 = Math.sqrt(W * H / TARGET) - GAP;
+      cols = Math.max(4, Math.round((W + GAP) / (s0 + GAP)));
+      rows = Math.max(4, Math.round((H + GAP) / (s0 + GAP)));
+      cell = Math.min((W - (cols - 1) * GAP) / cols, (H - (rows - 1) * GAP) / rows);
+      gx = (W - cols * cell) / (cols - 1);
+      gy = (H - rows * cell) / (rows - 1);
+      const n = cols * rows;
+      cur = new Float32Array(n); tgt = new Float32Array(n);
+      wait = new Float32Array(n); flash = new Float32Array(n);
+      phrase = 0; next(true);
+    }
+
+    // Each pattern returns a brightness 0..1 for square (x, y)
+    const CX = () => (cols - 1) / 2, CY = () => (rows - 1) / 2;
+    const PATTERNS = [
+      // plus sign, the site's mark
+      (x, y) => { const L = Math.floor(Math.min(cols, rows) * 0.42), h = Math.max(0.5, Math.min(cols, rows) * 0.09);
+        const dx = Math.abs(x - CX()), dy = Math.abs(y - CY());
+        return ((dx <= h && dy <= L) || (dy <= h && dx <= L)) ? 1 : 0; },
+      // concentric rings
+      (x, y, p) => (Math.floor(Math.hypot(x - CX(), y - CY()) + p.k * 3) % 3 === 0) ? 1 : 0.1,
+      // nested diamonds
+      (x, y, p) => (Math.round(Math.abs(x - CX()) + Math.abs(y - CY())) % (3 + p.i % 2) === 0) ? 1 : 0,
+      // checker of 2x2 blocks
+      (x, y, p) => ((Math.floor((x + p.i) / 2) + Math.floor(y / 2)) % 2) ? 0.9 : 0,
+      // diagonal stripes
+      (x, y, p) => (((x + (p.k > 0.5 ? y : -y)) % 4 + 4) % 4 < 2) ? 1 : 0,
+      // level bars rising from the bottom
+      (x, y, p) => { const up = rows - 1 - y; return up < p.h[x] ? 0.35 + 0.65 * (up / rows) : 0; },
+      // sine trace
+      (x, y, p) => { const yy = CY() + Math.sin((x / cols) * Math.PI * 2 * (1 + p.i % 2) + p.k * 6.28) * rows * 0.34;
+        const d = Math.abs(y - yy); return d < 0.8 ? 1 : (d < 1.8 ? 0.22 : 0); },
+      // data words: each row a binary word
+      (x, y, p) => ((p.bits[y] >> x) & 1) ? 0.85 : 0,
+      // frame with a center block
+      (x, y) => (x === 0 || y === 0 || x === cols - 1 || y === rows - 1) ? 1
+        : (Math.abs(x - CX()) < 1.6 && Math.abs(y - CY()) < 1.6 ? 1 : 0),
+      // soft glow from the center
+      (x, y) => Math.max(0, 1 - Math.hypot((x - CX()) / cols, (y - CY()) / rows) * 2.3),
+      // scattered burst
+      (x, y, p) => rnd(x, y, p.seed) > 0.75 ? 1 : 0,
+      // horizontal bands
+      (x, y, p) => ((y + p.i) % 3 === 0) ? 0.9 : 0,
+      // columns
+      (x, y, p) => ((x + p.i) % 3 === 0) ? 0.9 : 0,
+    ];
+    // a near silent beat between phrases
+    const QUIET = (x, y, p) => rnd(x, y, p.seed) > 0.95 ? 0.35 : 0;
+
+    // How a new pattern sweeps in: returns 0..1 delay share per square
+    const SWEEPS = [
+      (x, y) => x / Math.max(1, cols - 1),
+      (x, y) => 1 - x / Math.max(1, cols - 1),
+      (x, y) => y / Math.max(1, rows - 1),
+      (x, y) => 1 - y / Math.max(1, rows - 1),
+      (x, y) => Math.hypot(x - CX(), y - CY()) / Math.hypot(CX(), CY()),
+      (x, y, p) => rnd(x, y, p.seed + 9),
+    ];
+
+    function params(){
+      const h = [], bits = [];
+      let lvl = Math.random() * rows;
+      for(let x = 0; x < cols; x++){ lvl = Math.max(1, Math.min(rows, lvl + (Math.random() - 0.5) * rows * 0.5)); h.push(lvl); }
+      for(let y = 0; y < rows; y++) bits.push(Math.floor(Math.random() * 65536));
+      return { i: Math.floor(Math.random() * 8), k: Math.random(), seed: Math.random() * 1000, h, bits };
+    }
+
+    function next(first){
+      let fn, holdFrames, spread;
+      if(phrase <= 0 && !first && Math.random() < 0.5){
+        fn = QUIET; holdFrames = 20 + Math.random() * 20; spread = 8;    // a breath
+        phrase = 3 + Math.floor(Math.random() * 4);
+      } else {
+        if(phrase <= 0) phrase = 3 + Math.floor(Math.random() * 4);   // 3 to 6 patterns per phrase
+        phrase--;
+        let pi; do { pi = Math.floor(Math.random() * PATTERNS.length); } while(pi === last);
+        last = pi; fn = PATTERNS[pi];
+        const endOfPhrase = phrase === 0;
+        spread = endOfPhrase ? 14 : 6;                                    // frames the sweep takes
+        holdFrames = endOfPhrase ? 40 + Math.random() * 30 : 8 + Math.random() * 10;
+      }
+      const p = params();
+      const sweep = SWEEPS[Math.floor(Math.random() * SWEEPS.length)];
+      for(let y = 0; y < rows; y++) for(let x = 0; x < cols; x++){
+        const i = y * cols + x;
+        tgt[i] = Math.max(0, Math.min(1, fn(x, y, p)));
+        wait[i] = 1 + sweep(x, y, p) * spread;
+        if(first){ cur[i] = tgt[i]; wait[i] = 0; }
+      }
+      hold = holdFrames + spread;
+    }
+
+    function draw(){
+      if(!cols){ layout(); if(!cols) return; }
+      if(--hold <= 0) next(false);
+      ctx.clearRect(0, 0, c.width, c.height);
+      const t = performance.now() / 1000;
+      for(let y = 0; y < rows; y++){
+        const y0 = Math.round(y * (cell + gy) * dpr), y1 = Math.round((y * (cell + gy) + cell) * dpr);
+        for(let x = 0; x < cols; x++){
+          const i = y * cols + x;
+          if(wait[i] > 0){
+            wait[i]--;
+            if(wait[i] <= 0 && tgt[i] > cur[i] + 0.3) flash[i] = 1;
+          }
+          if(wait[i] <= 0) cur[i] += (tgt[i] - cur[i]) * 0.35;
+          flash[i] *= 0.78;
+          const shimmer = 0.9 + 0.1 * Math.sin(t * 3 + i * 1.7);
+          const a = Math.min(1, 0.07 + 0.83 * cur[i] * shimmer + 0.45 * flash[i]);
+          const x0 = Math.round(x * (cell + gx) * dpr), x1 = Math.round((x * (cell + gx) + cell) * dpr);
+          ctx.fillStyle = flash[i] > 0.4 ? 'rgba(255,214,120,' + a.toFixed(3) + ')' : 'rgba(255,176,0,' + a.toFixed(3) + ')';
+          ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+        }
+      }
+    }
+
+    new ResizeObserver(layout).observe(c);
+    raf30(draw);
   })();
 
   // Vertical bars
