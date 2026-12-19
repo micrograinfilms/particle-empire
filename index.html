@@ -711,7 +711,8 @@
   .cf-c { width: 20px; height: 20px; border-width: 2px !important; }
 
   /* ── Discipline panels: amber title bars, inner screen, filled ENTER button ── */
-  .device-nav { gap: 22px; }
+  .device-nav { gap: 22px; max-width: 1144px; }
+  .device-nav .device-body { min-height: 312px; }
   .device-panel {
     border: 1.5px solid var(--a45);
     background: rgba(255,176,0,0.02);
@@ -1494,11 +1495,14 @@
       ctx.fillStyle = 'rgba(255,176,0,1.0)';
       ctx.fillText(TITLE, x0, ty);
       ctx.shadowBlur = 0;
-      ctx.fillStyle = 'rgba(255,214,120,0.95)';
+      ctx.fillStyle = '#FFB000';
       ctx.fillText(TITLE, x0, ty);
       if (Math.floor(performance.now() / 530) % 2 === 0) {
-        ctx.fillStyle = 'rgba(255,176,0,0.85)';
+        ctx.shadowColor = 'rgba(255,176,0,0.75)';
+        ctx.shadowBlur = fontSize * 0.45;
+        ctx.fillStyle = '#FFB000';
         ctx.fillRect(x0 + textW + gap, ty - fontSize * 0.55, curW, fontSize * 1.05);
+        ctx.shadowBlur = 0;
       }
 
       // Update and draw particles
