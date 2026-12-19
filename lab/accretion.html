@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Accretion · web test</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  Accretion, rebuilt for the browser from the TouchDesigner scene in
+  touchdesigner-visuals/scenes/accretion (its shaders are ported almost line for line).
+  A test page, outside the site: no sound yet. Auto Burst fires the brushes on its own,
+  and keys 1 to 6 work a brush while held (1 to 4 build, 5 and 6 carve).
+  One file, no libraries, WebGL 2.
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { color: #FFB000; font: 13px/1.35 Menlo, Monaco, monospace; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #panel {
+    position: fixed; top: 14px; left: 14px; width: 260px;
+    background: rgba(10,6,0,0.84); border: 1px solid rgba(255,176,0,0.45);
+    padding: 10px 12px 12px;
+  }
+  #panel h1 { font-size: 13px; letter-spacing: 2px; margin: 0 0 6px; font-weight: normal; }
+  #stats { color: rgba(255,176,0,0.75); margin-bottom: 8px; white-space: pre; }
+  .row { display: grid; grid-template-columns: 104px 1fr 42px; align-items: center; gap: 6px; margin: 3px 0; }
+  .row label { color: rgba(255,176,0,0.75); font-size: 12px; }
+  .row output { text-align: right; font-size: 12px; }
+  input[type=range] { width: 100%; accent-color: #FFB000; }
+  #keys { margin-top: 8px; color: rgba(255,176,0,0.6); font-size: 12px; }
+  #fail { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 40px; }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="panel">
+  <h1>ACCRETION · WEB TEST</h1>
+  <div id="stats">starting…</div>
+  <div id="sliders"></div>
+  <div id="keys">Hold 1–4 to build, 5–6 to carve<br>C clears · H hides this panel</div>
+</div>
+<div id="fail"></div>
+
+<script>
+(function(){
+'use strict';
+
+// ─── Settings. The scene's own values live in TouchDesigner's binary file, so these are
+//     chosen to match its notes; the sliders below tune the important ones live. ───
+const P = {
+  spin: 0.29, spotSpeed: 0.3, spotFacing: 0.8,
+  level: 1.0, buildRate: 0.8, passHeight: 0.35, heightLimit: 1.3, profile: 0.6,
+  roughness: 0.8, roughScale: 9.0,
+  erosion: 0.25, weathering: 0.3,
+  undulation: 0.15, undulationSpeed: 1.0, undulationScale: 2.5, swirl: 0.5,
+  widths: [18, 14, 22, 12, 8, 6],          // degrees, the full width across
+  modes:  [1, 1, 1, 1, -1, -1],            // 1 build, -1 carve
+  carveDepth: 0.6, carveLimit: 0.12, trenchDark: 0.8,
+  flash: 0.25, flashAttack: 0.1, flashDecay: 1.2, freshGlow: 0.6,
+  spotGlow: 1.0, spotGlowSize: 1.3, glowLive: 0.25, glowFade: 1.2, glowFadeFlicker: 0.7,
+  bareSkin: 0.22, shading: 0.9, solid: 0.18, lightAngle: 0.6, lightMotion: 0.3, shadowFill: 0.15,
+  points: 350000, pointSize: 1.6,
+  contours: 0.5, contourCount: 18, contourWidth: 1.0, fill: 0.3,
+  distance: 4.8, elevation: 15, cameraMotion: 0.4, orbit: 0.3, fov: 35, depthFade: 0.8,
+  ageDimming: 0.5, memoryLength: 40,
+  heightVary: 0.5, widthVary: 0.4,
+  burstLength: 2.0, autoBurst: 0.5,
+  afterglow: 0.55, brightness: 1.0,
+  scanLow: 0.05, scanHigh: 0.333, grainLow: 0.013, grainHigh: 0.033, jitter: 0.5, blackPoint: 0.03,
+};
+const GOLD  = [1.0, 0.690, 0.0];     // #FFB000, the site's phosphor
+const AMBER = [1.0, 0.42, 0.04];     // Build Glow Color
+const CYAN  = [0.05, 0.60, 0.75];    // Carve Glow Color
+
+const SLIDERS = [
+  ['points',     'POINTS',       50000, 400000, 10000],
+  ['pointSize',  'POINT SIZE',   0.5, 4, 0.1],
+  ['spin',       'SPIN',         0, 1, 0.01],
+  ['autoBurst',  'AUTO BURST',   0, 2, 0.05],
+  ['buildRate',  'BUILD RATE',   0, 2, 0.01],
+  ['passHeight', 'PASS HEIGHT',  0.02, 0.8, 0.01],
+  ['undulation', 'UNDULATION',   0, 0.6, 0.01],
+  ['erosion',    'EROSION',      0, 1, 0.01],
+  ['contours',   'CONTOURS',     0, 1.5, 0.01],
+  ['afterglow',  'AFTERGLOW',    0, 0.95, 0.01],
+];
+
+const cv = document.getElementById('cv');
+const gl = cv.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: false });
+function fail(msg){
+  const f = document.getElementById('fail'); f.style.display = 'flex'; f.textContent = msg;
+  document.getElementById('panel').style.display = 'none';
+  throw new Error(msg);
+}
+if (!gl) fail('This browser has no WebGL 2, which the organism needs.');
+if (!gl.getExtension('EXT_color_buffer_float')) fail('This browser cannot draw into float textures (EXT_color_buffer_float), which the organism needs.');
+const FLOAT_LINEAR = !!gl.getExtension('OES_texture_float_linear');
+const HFMT = FLOAT_LINEAR ? gl.RGBA32F : gl.RGBA16F;   // the height memory: full float where it can be filtered
+
+// ─── GL helpers ───
+function shader(type, src){
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(s);
+    console.error(log, src.split('\n').map((l, i) => (i + 1) + ': ' + l).join('\n'));
+    fail('Shader error: ' + log);
+  }
+  return s;
+}
+function program(vs, fs, attribs){
+  const p = gl.createProgram();
+  gl.attachShader(p, shader(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fs));
+  (attribs || []).forEach((a, i) => gl.bindAttribLocation(p, i, a));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) fail('Link error: ' + gl.getProgramInfoLog(p));
+  const cache = {};
+  return { p, u: name => (name in cache ? cache[name] : (cache[name] = gl.getUniformLocation(p, name))) };
+}
+function texture(w, h, internal, filter, wrapS){
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, internal, w, h);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrapS || gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+function target(tex, depth){
+  const f = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  if (depth) gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) fail('A drawing target could not be made.');
+  return f;
+}
+function bindTex(unit, tex){ gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); }
+
+// ─── Shaders ───
+const HEAD = '#version 300 es\nprecision highp float;\nprecision highp sampler2D;\n';
+const FULL_VS = HEAD + `
+out vec2 vUV;
+void main(){
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  vUV = p;
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+// The living skin (glsl_skin): r = the swell, g = the crests.
+const SKIN_FS = HEAD + `
+in vec2 vUV; out vec4 o;
+uniform vec4 uSkin;   // x Undulation Scale, y Swirl, z w the two looping phases
+uniform float uRoughScale;
+const float PI = 3.14159265;
+vec3 dirOf(vec2 uv){ float lon = (uv.x - 0.5) * 2.0 * PI; float lat = (uv.y - 0.5) * PI;
+  return vec3(cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon)); }
+float hash3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vnoise(vec3 x){
+  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hash3(i), hash3(i + vec3(1,0,0)), f.x), mix(hash3(i + vec3(0,1,0)), hash3(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash3(i + vec3(0,0,1)), hash3(i + vec3(1,0,1)), f.x), mix(hash3(i + vec3(0,1,1)), hash3(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+float fbm(vec3 q, float freq){
+  float s = 0.0, a = 0.5, w = 0.0;
+  for (int i = 0; i < 5; i++){
+    float keep = 1.0 - smoothstep(10.0, 22.0, freq);
+    s += vnoise(q) * a * keep; w += a * keep;
+    q = q * 2.03 + vec3(1.7, 9.2, 3.4); freq *= 2.03; a *= 0.5;
+  }
+  return w > 0.0 ? s / w : 0.5;
+}
+float ridged(vec3 q){
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++){ float n = 1.0 - abs(vnoise(q) * 2.0 - 1.0); s += n * n * a; q = q * 2.07 + vec3(3.1, 1.7, 5.3); a *= 0.5; }
+  return s;
+}
+void main(){
+  vec3 d = dirOf(vUV);
+  vec3 a = vec3(cos(uSkin.z), sin(uSkin.z), cos(uSkin.w)) * 3.0;
+  vec3 b = vec3(sin(uSkin.w), cos(uSkin.w + 1.3), sin(uSkin.z + 2.1)) * 3.0;
+  vec3 q = d * uSkin.x;
+  vec3 warp = vec3(fbm(q + a, uSkin.x), fbm(q + b + 5.2, uSkin.x), fbm(q - a + 9.7, uSkin.x)) - 0.5;
+  float swell = fbm(q * 1.6 + warp * uSkin.y * 4.0 + b, uSkin.x * 1.6) - 0.5;
+  o = vec4(swell, ridged(d * uRoughScale), 0.0, 1.0);
+}`;
+
+// The height memory (glsl_height): r height, g freshness, b added lately, a age memory.
+const HEIGHT_FS = HEAD + `
+in vec2 vUV; out vec4 o;
+uniform sampler2D uPrev;
+uniform vec4 uB[6];      // each brush: direction in the sphere's own frame, w = work this frame (+ build, - carve)
+uniform float uBW[6];    // radii (radians)
+uniform float uCap[6];   // Pass Height of each brush's current stroke
+uniform vec4 uShape;     // y profile, z erosion this frame, w weathering this frame
+uniform vec4 uMore;      // x freshness decay, z clear, w how much of "lately" is forgotten
+uniform vec4 uPile;      // x Height Limit, y age memory fade, z freshness rise
+uniform float uCarveLimit;
+const float PI = 3.14159265;
+vec3 dirOf(vec2 uv){ float lon = (uv.x - 0.5) * 2.0 * PI; float lat = (uv.y - 0.5) * PI;
+  return vec3(cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon)); }
+float hAt(vec2 uv){ return texture(uPrev, uv).r; }
+void main(){
+  vec2 uv = vUV;
+  vec2 px = 1.0 / vec2(textureSize(uPrev, 0));
+  vec4 prev = texture(uPrev, uv);
+  float h = prev.r, fresh = prev.g;
+  float added = prev.b * (1.0 - uMore.w);
+  float mem = prev.a * (1.0 - uPile.y);
+  float lat = (uv.y - 0.5) * PI;
+  float sx = min(px.x / max(cos(lat), 0.05), 0.25);
+  float nb = hAt(vec2(fract(uv.x + sx), uv.y)) + hAt(vec2(fract(uv.x - sx), uv.y))
+           + hAt(vec2(uv.x, min(uv.y + px.y, 1.0))) + hAt(vec2(uv.x, max(uv.y - px.y, 0.0)));
+  h = mix(h, nb * 0.25, clamp(uShape.w, 0.0, 1.0));
+  h *= 1.0 - uShape.z;
+  vec3 here = dirOf(uv);
+  float floorH = -uCarveLimit;
+  for (int i = 0; i < 6; i++){
+    if (uB[i].w == 0.0) continue;
+    float ang = acos(clamp(dot(here, normalize(uB[i].xyz)), -1.0, 1.0));
+    float x = ang / max(uBW[i], 1e-3);
+    if (x >= 1.0) continue;
+    if (uB[i].w > 0.0){
+      float f = mix(pow(1.0 - x * x, 2.0), pow(1.0 - x, 4.0), uShape.y);
+      float room = max(0.0, 1.0 - added / max(uCap[i], 1e-3));
+      float roomAll = max(0.0, 1.0 - h / max(uPile.x, 1e-3));
+      float inc = uB[i].w * f * room * roomAll;
+      h += inc; added += inc;
+      mem = max(mem, f);
+      fresh = min(1.0, fresh + f * uPile.z);
+    } else {
+      float gouge = mix(floorH, max(uPile.x, 0.1), x * x);
+      float cf = pow(1.0 - x * x, 2.0);
+      h += uB[i].w * cf * clamp((h - gouge) / max(uCarveLimit, 0.05), 0.0, 1.0);
+    }
+  }
+  fresh *= 1.0 - uMore.x;
+  if (uMore.z > 0.5){ h = 0.0; fresh = 0.0; added = 0.0; mem = 0.0; }
+  o = vec4(max(h, floorH), fresh, added, mem);
+}`;
+
+// The highest relief anywhere, 32 by 32 texels into one, read back a few times a second for the camera.
+const REDUCE_FS = HEAD + `
+out vec4 o; uniform sampler2D uSrc;
+void main(){
+  ivec2 base = ivec2(gl_FragCoord.xy) * 32; float m = 0.0;
+  for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) m = max(m, texelFetch(uSrc, base + ivec2(x, y), 0).r);
+  o = vec4(m, 0.0, 0.0, 1.0);
+}`;
+
+// Shared by the grain and the shell (glsl_surface, glsl_shell).
+const COMMON = `
+const float PI = 3.14159265;
+uniform sampler2D sHeight; uniform sampler2D sSkin;
+uniform mat3 uR;          // the sphere's orientation: world = uR * local
+uniform vec4 uSurf;       // x Roughness, z size, w breathing
+uniform vec2 uFlow;       // x Undulation, y Flash
+uniform vec4 uG[6];       // brush glows: direction, w brightness (+ build, - carve)
+uniform float uGW[6];     // glow radii
+vec2 uvOf(vec3 d){ return vec2(atan(d.z, d.x) / (2.0 * PI) + 0.5, asin(clamp(d.y, -1.0, 1.0)) / PI + 0.5); }
+float relief(vec3 d, out float fresh, out float mem){
+  vec2 uv = uvOf(d);
+  vec4 t = textureLod(sHeight, uv, 0.0);
+  vec4 k = textureLod(sSkin, uv, 0.0);
+  fresh = t.g; mem = t.a;
+  float h = t.r > 0.0 ? max(0.0, t.r + uSurf.x * (k.g - 0.3) * t.r * 1.8) : t.r;
+  return h + uFlow.x * k.r * (0.12 + h) + uFlow.y * fresh * fresh * 0.6;
+}
+vec2 glowAt(vec3 d){
+  vec2 g = vec2(0.0);
+  for (int i = 0; i < 6; i++){
+    vec4 G = uG[i];
+    if (G.w == 0.0) continue;
+    float ang = acos(clamp(dot(d, normalize(G.xyz)), -1.0, 1.0));
+    float x = ang / max(uGW[i], 1e-3);
+    float v = abs(G.w) * exp(-x * x * 2.5);
+    if (G.w > 0.0) g.x = max(g.x, v); else g.y = max(g.y, v);
+  }
+  return g;
+}`;
+
+// The grain: points spread over the sphere, raised, lit and colored (glsl_surface).
+const POINT_VS = HEAD + `
+layout(location = 0) in vec3 aDir;
+uniform mat4 uVP;
+uniform vec4 uColor;     // rgb, w brightness
+uniform vec4 uMax;       // y Fresh Glow, z Bare Skin
+uniform vec4 uLight;     // xyz direction the light comes from, w Shadow Fill
+uniform vec4 uDepth;     // camera position, w Depth Fade
+uniform vec4 uLook;      // x camera distance, y Shading, z Age Dimming
+uniform vec4 uTrench;    // x Carve Limit, y Trench Darkness
+uniform vec3 uGlowColor; uniform vec3 uCarveColor;
+uniform float uPointSize;
+out vec3 vCol;
+` + COMMON + `
+vec3 surfacePoint(vec3 d, out float h, out float fresh, out float mem){ h = relief(d, fresh, mem); return d * (1.0 + h + uSurf.w) * uSurf.z; }
+void main(){
+  vec3 d = normalize(aDir);
+  float fresh, mem, h, f1, f2, m1, m2, h1, h2;
+  vec3 local = surfacePoint(d, h, fresh, mem);
+  vec3 p = uR * local;
+  vec3 t1 = normalize(cross(d, abs(d.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+  vec3 t2 = cross(d, t1);
+  float e = 0.006;
+  vec3 a = surfacePoint(normalize(d + t1 * e), h1, f1, m1);
+  vec3 b = surfacePoint(normalize(d + t2 * e), h2, f2, m2);
+  vec3 cr = cross(a - local, b - local);
+  vec3 n = dot(cr, cr) > 1e-20 ? normalize(cr) : d;
+  if (dot(n, d) < 0.0) n = -n;
+  vec3 nw = uR * n;
+  float lit = clamp(dot(nw, normalize(uLight.xyz)), 0.0, 1.0);
+  float shade = mix(1.0, uLight.w + 1.25 * lit, uLook.y);
+  float k = clamp(h / 0.6, 0.0, 1.0);
+  float dist = length(p - uDepth.xyz);
+  float depthF = mix(1.0, clamp((uLook.x + 1.2 - dist) / 2.4, 0.12, 1.0), uDepth.w);
+  float age = mix(1.0, mix(1.0 - uLook.z, 1.0, mem), smoothstep(0.0, 0.08, h));
+  float dug = max(0.0, -textureLod(sHeight, uvOf(d), 0.0).r);
+  float trench = 1.0 - uTrench.y * smoothstep(0.0, max(uTrench.x, 0.02), dug);
+  float bright = uColor.w * mix(uMax.z, 1.0, smoothstep(0.0, 0.6, k)) * (1.0 + uMax.y * 1.5 * fresh) * depthF * shade * age * trench;
+  vec3 base = uColor.rgb * bright;
+  vec2 g = clamp(glowAt(d), 0.0, 1.0);
+  float lum = max(dot(base, vec3(0.3, 0.5, 0.2)), 0.35 * depthF);
+  vec3 col = mix(base, uGlowColor * lum * 1.6, g.x);
+  col = mix(col, uCarveColor * lum * 1.6, g.y);
+  vCol = col;
+  gl_Position = uVP * vec4(p, 1.0);
+  gl_PointSize = uPointSize * (0.7 + 0.7 * k);
+}`;
+const POINT_FS = HEAD + `in vec3 vCol; out vec4 o; void main(){ o = vec4(vCol, 1.0); }`;
+
+// The shell: a solid sphere a hair under the grain, raised the same way, that hides the far side,
+// lit, with contour lines (glsl_shell, shell_pixel).
+const SHELL_VS = HEAD + `
+layout(location = 0) in vec3 aDir;
+uniform mat4 uVP;
+uniform vec4 uTrench;
+out vec4 vColor; out vec3 vWorld;
+` + COMMON + `
+void main(){
+  vec3 d = normalize(aDir);
+  float fresh, mem;
+  float h = relief(d, fresh, mem);
+  vec3 w = uR * (d * (1.0 + h + uSurf.w) * uSurf.z);
+  vWorld = w;
+  vec2 g = glowAt(d);
+  float dug = max(0.0, -textureLod(sHeight, uvOf(d), 0.0).r);
+  float b = dug > 0.0 ? -clamp(dug / max(uTrench.x, 0.02), 0.0, 1.0) : mem;
+  vColor = vec4(h, fresh, b, g.x >= g.y ? g.x : -g.y);
+  gl_Position = uVP * vec4(w, 1.0);
+}`;
+const SHELL_FS = HEAD + `
+uniform vec4 uContour;   // x lines per unit of height, y brightness, z Fill, w line width
+uniform vec4 uColor; uniform vec4 uMax;  // uMax: y Fresh Glow, z Solid, w Bare Skin
+uniform vec4 uLight; uniform vec4 uDepth; uniform vec4 uLook; uniform vec4 uTrench;
+uniform vec3 uGlowColor; uniform vec3 uCarveColor;
+in vec4 vColor; in vec3 vWorld; out vec4 o;
+void main(){
+  float h = vColor.r, fresh = vColor.g;
+  float c = h * uContour.x;
+  float f = abs(fract(c - 0.5) - 0.5);
+  float w = max(fwidth(c), 1e-4) * uContour.w;
+  float dug = max(0.0, -vColor.b), mem = max(0.0, vColor.b);
+  float line = (1.0 - smoothstep(0.0, w, f)) * max(smoothstep(0.003, 0.012, h), smoothstep(0.02, 0.08, dug));
+  float trench = 1.0 - uTrench.y * smoothstep(0.0, 1.0, dug);
+  float k = clamp(h / 0.6, 0.0, 1.0);
+  vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+  if (dot(n, uDepth.xyz - vWorld) < 0.0) n = -n;
+  float lit = clamp(dot(n, normalize(uLight.xyz)), 0.0, 1.0);
+  float shade = mix(1.0, uLight.w + 1.25 * lit, uLook.y);
+  float dist = length(vWorld - uDepth.xyz);
+  float depthF = mix(1.0, clamp((uLook.x + 1.2 - dist) / 2.4, 0.12, 1.0), uDepth.w);
+  float age = mix(1.0, mix(1.0 - uLook.z, 1.0, mem), smoothstep(0.0, 0.08, h));
+  float body = uMax.z * mix(uMax.w, 1.0, smoothstep(0.0, 0.6, k)) * shade * age * trench;
+  vec3 col = uColor.rgb * (body + (line * uContour.y * (1.0 + uMax.y * 1.5 * fresh) * mix(1.0, 0.6, dug) + uContour.z * k * 0.5) * age) * depthF;
+  float g = clamp(abs(vColor.a), 0.0, 1.0);
+  float lum = max(dot(col, vec3(0.3, 0.5, 0.2)), 0.35 * depthF);
+  col = mix(col, (vColor.a >= 0.0 ? uGlowColor : uCarveColor) * lum * 1.6, g);
+  o = vec4(col, 1.0);
+}`;
+
+// Afterglow: each frame keeps the brighter of itself and a fading copy of the last; the guard
+// from glsl_dof keeps a broken value from being held for ever.
+const GLOW_FS = HEAD + `
+in vec2 vUV; out vec4 o;
+uniform sampler2D uCur; uniform sampler2D uPrev; uniform float uAfter;
+void main(){
+  vec3 c = texture(uCur, vUV).rgb;
+  vec3 p = texture(uPrev, vUV).rgb * uAfter;
+  vec3 r = max(c, p);
+  if (any(isnan(r)) || any(isinf(r))) r = vec3(0.0);
+  o = vec4(clamp(r, 0.0, 8.0), 1.0);
+}`;
+
+// The phosphor screen (glsl_phosphor), tinted to the site's gold glass.
+const SCREEN_FS = HEAD + `
+in vec2 vUV; out vec4 o;
+uniform sampler2D uSrc; uniform vec4 uLook; uniform float uTime; uniform float uBlack; uniform vec2 uRes;
+float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void main(){
+  vec2 uv = vUV;
+  vec3 col = texture(uSrc, uv).rgb;
+  float line = 0.5 + 0.5 * sin(uv.y * uRes.y * 3.14159);
+  col *= mix(1.0, line, uLook.x);
+  float n = hash(uv * uRes + fract(uTime * 7.13) * 100.0) - 0.5;
+  col += n * uLook.y;
+  vec2 d = uv - 0.5;
+  col *= 1.0 - uLook.z * dot(d, d) * 2.5;
+  col += vec3(1.0, 0.69, 0.0) * uLook.w * (1.0 - dot(d, d) * 2.0);
+  col *= 0.97 + 0.03 * sin(uTime * 9.0);
+  col = max(col - uBlack, 0.0) / max(1.0 - uBlack, 1e-3);
+  o = vec4(clamp(col, 0.0, 1.0), 1.0);
+}`;
+
+const progSkin   = program(FULL_VS, SKIN_FS);
+const progHeight = program(FULL_VS, HEIGHT_FS);
+const progReduce = program(FULL_VS, REDUCE_FS);
+const progPoints = program(POINT_VS, POINT_FS, ['aDir']);
+const progShell  = program(SHELL_VS, SHELL_FS, ['aDir']);
+const progGlow   = program(FULL_VS, GLOW_FS);
+const progScreen = program(FULL_VS, SCREEN_FS);
+
+// ─── Textures and targets ───
+const MW = 1024, MH = 512;   // the height memory and the skin, wrapped round the sphere like a world map
+const skinTex = texture(MW, MH, gl.RGBA16F, gl.LINEAR, gl.REPEAT);
+const skinFB = target(skinTex);
+const hTex = [texture(MW, MH, HFMT, FLOAT_LINEAR ? gl.LINEAR : gl.LINEAR, gl.REPEAT), texture(MW, MH, HFMT, gl.LINEAR, gl.REPEAT)];
+const hFB = [target(hTex[0]), target(hTex[1])];
+let hCur = 0;
+[0, 1].forEach(i => { gl.bindFramebuffer(gl.FRAMEBUFFER, hFB[i]); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); });
+const redTex = texture(32, 16, gl.RGBA32F, gl.NEAREST);
+const redFB = target(redTex);
+const redBuf = new Float32Array(32 * 16 * 4);
+
+let W = 0, H = 0, sceneTex, sceneFB, depthRB, glowTex = [], glowFB = [], glowCur = 0;
+function resize(){
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+  if (w === W && h === H) return;
+  W = w; H = h; cv.width = W; cv.height = H;
+  [sceneTex, ...glowTex].forEach(t => t && gl.deleteTexture(t));
+  [sceneFB, ...glowFB].forEach(f => f && gl.deleteFramebuffer(f));
+  if (depthRB) gl.deleteRenderbuffer(depthRB);
+  depthRB = gl.createRenderbuffer();
+  gl.bindRenderbuffer(gl.RENDERBUFFER, depthRB);
+  gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, W, H);
+  sceneTex = texture(W, H, gl.RGBA16F, gl.LINEAR);
+  sceneFB = target(sceneTex, depthRB);
+  glowTex = [texture(W, H, gl.RGBA16F, gl.LINEAR), texture(W, H, gl.RGBA16F, gl.LINEAR)];
+  glowFB = glowTex.map(t => target(t));
+  glowFB.forEach(f => { gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); });
+}
+
+// ─── Geometry ───
+const emptyVAO = gl.createVertexArray();
+function norm3(v){ const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }
+
+// the shell: an icosphere, subdivided evenly so there is no pinching anywhere
+function icosphere(n){
+  const t = (1 + Math.sqrt(5)) / 2;
+  const v = [[-1,t,0],[1,t,0],[-1,-t,0],[1,-t,0],[0,-1,t],[0,1,t],[0,-1,-t],[0,1,-t],[t,0,-1],[t,0,1],[-t,0,-1],[-t,0,1]].map(norm3);
+  let f = [[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],
+           [3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]];
+  for (let s = 0; s < n; s++){
+    const cache = new Map();
+    const mid = (a, b) => {
+      const key = a < b ? a * 4194304 + b : b * 4194304 + a;
+      let r = cache.get(key);
+      if (r === undefined){ const p = v[a], q = v[b]; r = v.length; v.push(norm3([p[0] + q[0], p[1] + q[1], p[2] + q[2]])); cache.set(key, r); }
+      return r;
+    };
+    const nf = [];
+    for (const [a, b, c] of f){ const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a); nf.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]); }
+    f = nf;
+  }
+  const pos = new Float32Array(v.length * 3); v.forEach((p, i) => pos.set(p, i * 3));
+  const idx = new Uint32Array(f.length * 3); f.forEach((tri, i) => idx.set(tri, i * 3));
+  return { pos, idx };
+}
+const shellGeo = icosphere(6);
+const shellVAO = gl.createVertexArray();
+gl.bindVertexArray(shellVAO);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, shellGeo.pos, gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, shellGeo.idx, gl.STATIC_DRAW);
+const shellCount = shellGeo.idx.length;
+
+// the grain: points spread at random over the sphere
+const pointVAO = gl.createVertexArray();
+const pointBuf = gl.createBuffer();
+let pointCount = 0;
+function buildPoints(n){
+  const a = new Float32Array(n * 3);
+  let s = 12345;
+  const rnd = () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  for (let i = 0; i < n; i++){
+    const z = rnd() * 2 - 1, ph = rnd() * Math.PI * 2, r = Math.sqrt(1 - z * z);
+    a[i * 3] = r * Math.cos(ph); a[i * 3 + 1] = z; a[i * 3 + 2] = r * Math.sin(ph);
+  }
+  gl.bindVertexArray(pointVAO);
+  gl.bindBuffer(gl.ARRAY_BUFFER, pointBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, a, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  pointCount = n;
+}
+buildPoints(P.points);
+
+// ─── The scene's logic (scene_logic.py): tumbling, six roaming brushes, Auto Burst, glow, camera ───
+let seed = 7;
+function rand(){ seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+const uniform = (a, b) => a + (b - a) * rand();
+const TAU = Math.PI * 2;
+const NB = 6;
+const RATES = [[0.23,0.133,0.247],[0.17,0.29,0.11],[0.31,0.19,0.157],[0.13,0.223,0.29],[0.27,0.107,0.193],[0.19,0.271,0.137]];
+const START = [[0,0.3,1],[0,-0.3,1],[0.5,0,0.9],[-0.5,0,0.9],[0.3,0.5,0.8],[-0.3,-0.5,0.8]].map(norm3);
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const mulT = (R, v) => [R[0][0] * v[0] + R[1][0] * v[1] + R[2][0] * v[2], R[0][1] * v[0] + R[1][1] * v[1] + R[2][1] * v[2], R[0][2] * v[0] + R[1][2] * v[1] + R[2][2] * v[2]];
+function matmul(A, B){ const C = [[0,0,0],[0,0,0],[0,0,0]]; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) C[i][j] = A[i][0] * B[0][j] + A[i][1] * B[1][j] + A[i][2] * B[2][j]; return C; }
+function rotation(w, dt){
+  const len = Math.hypot(w[0], w[1], w[2]), a = len * dt;
+  if (a < 1e-9) return [[1,0,0],[0,1,0],[0,0,1]];
+  const k = [w[0] / len, w[1] / len, w[2] / len];
+  const K = [[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]];
+  const K2 = matmul(K, K), s = Math.sin(a), c = 1 - Math.cos(a);
+  return [0, 1, 2].map(i => [0, 1, 2].map(j => (i === j ? 1 : 0) + s * K[i][j] + c * K2[i][j]));
+}
+function orthonormal(R){   // Gram-Schmidt on the columns
+  let c0 = norm3([R[0][0], R[1][0], R[2][0]]);
+  let c1 = [R[0][1], R[1][1], R[2][1]]; const d = dot3(c0, c1); c1 = norm3([c1[0] - d * c0[0], c1[1] - d * c0[1], c1[2] - d * c0[2]]);
+  const c2 = cross3(c0, c1);
+  return [[c0[0], c1[0], c2[0]], [c0[1], c1[1], c2[1]], [c0[2], c1[2], c2[2]]];
+}
+
+const S = {
+  R: [[1,0,0],[0,1,0],[0,0,1]], phase: new Array(8).fill(0), auto: 1, burst: new Array(NB).fill(0),
+  bph: RATES.map(() => [0, 0, 0]), spots: START.map(v => v.slice()),
+  won: new Array(NB).fill(false), on: new Array(NB).fill(false), press: new Array(NB).fill(0),
+  caps: new Array(NB).fill(P.passHeight), wides: new Array(NB).fill(1),
+  genv: new Array(NB).fill(0), glow: new Array(NB).fill(0),
+  flick: new Array(NB).fill(0), ftgt: new Array(NB).fill(0), ft: new Array(NB).fill(0),
+  orbit: 0, wob: [0, 0, 0, 0], flow: [0, 0], camph: [0, 0], lightturn: 0, relief: 0, reliefRaw: 0,
+  camdir: [0, 0, 1], camPos: [0, 0, P.distance], light: [1, 0.3, 0.2], scrT: 0, scrCur: [P.scanLow, P.grainLow], scrTgt: [P.scanLow, P.grainLow],
+  clear: false, strokes: 0, held: new Array(NB).fill(false), widthsRad: new Array(NB).fill(0.1),
+};
+
+function step(dt){
+  const ph = S.phase, rates = [0.11, 0.07, 0.05, 0.13, 0.09, 0.17, 0.23, 0.19];
+  for (let i = 0; i < 8; i++) ph[i] = (ph[i] + dt * rates[i]) % TAU;
+  // tumbling: the spin axis wanders slowly over every direction
+  const axis = norm3([Math.sin(ph[0]) + 0.5 * Math.sin(ph[3]), Math.cos(ph[1]) + 0.5 * Math.sin(ph[4]), Math.sin(ph[2] + 1) + 0.5 * Math.cos(ph[5])]);
+  const sp = P.spin * 0.9;
+  S.R = orthonormal(matmul(rotation([axis[0] * sp, axis[1] * sp, axis[2] * sp], dt), S.R));
+  // Auto Burst fires bursts on random brushes
+  if (P.autoBurst > 0){
+    S.auto -= dt;
+    if (S.auto <= 0){
+      const b = Math.floor(rand() * NB);
+      S.burst[b] = Math.max(S.burst[b], P.burstLength * uniform(0.25, 1.6));
+      S.auto = -Math.log(1 - rand()) / P.autoBurst;
+    }
+  }
+  const face = S.camdir, a = P.spotFacing;
+  for (let i = 0; i < NB; i++){
+    const p = S.bph[i];
+    for (let k = 0; k < 3; k++) p[k] = (p[k] + dt * RATES[i][k]) % TAU;
+    const roam = norm3([Math.sin(p[0] + i) * Math.cos(p[1]), Math.sin(p[2] + 0.5 + i * 0.7), Math.cos(p[0] + i) * Math.cos(p[1])]);
+    const dr = dot3(roam, face);
+    const side = [roam[0] - face[0] * dr, roam[1] - face[1] * dr, roam[2] - face[2] * dr];
+    const facing = norm3([face[0] + side[0] * 0.8, face[1] + side[1] * 0.8, face[2] + side[2] * 0.8]);
+    const tgt = norm3([0, 1, 2].map(k => (1 - a) * roam[k] + a * facing[k]));
+    const s = S.spots[i], kk = Math.min(1, dt * (0.2 + 2 * P.spotSpeed));
+    S.spots[i] = norm3([s[0] + (tgt[0] - s[0]) * kk, s[1] + (tgt[1] - s[1]) * kk, s[2] + (tgt[2] - s[2]) * kk]);
+    S.burst[i] = Math.max(0, S.burst[i] - dt);
+    const inp = S.held[i] ? 1 : 0;          // a held key stands in for a voice's SOUNDING
+    const on = inp > 0.5 || S.burst[i] > 0;
+    S.press[i] = on ? 1 : 0;
+    if (on && !S.won[i]){
+      S.caps[i] = P.passHeight * Math.max(0.1, 1 + P.heightVary * uniform(-0.75, 0.5));
+      const wvi = P.widthVary * (P.modes[i] < 0 ? 0.5 : 1);
+      S.wides[i] = Math.max(0.2, 1 + wvi * uniform(-0.6, 0.7));
+      S.strokes++;
+    }
+    S.on[i] = on; S.won[i] = on;
+    // the spot glow: quick to come up, flickers while it burns, dies slowly and flickers harder as it goes
+    let g = S.genv[i], depth;
+    if (on){ g += (1 - g) * Math.min(1, dt * 10); depth = P.glowLive; }
+    else {
+      g *= Math.exp(-dt / Math.max(0.1, P.glowFade));
+      if (g < 1e-4) g = 0;
+      depth = Math.max(P.glowLive, P.glowFadeFlicker * (1 - g));
+    }
+    S.ft[i] -= dt;
+    if (S.ft[i] <= 0){ S.ftgt[i] = Math.pow(rand(), 0.6); S.ft[i] = uniform(0.02, 0.09); }
+    S.flick[i] += (S.ftgt[i] - S.flick[i]) * Math.min(1, dt * 30);
+    S.genv[i] = g;
+    S.glow[i] = g * (1 - depth * S.flick[i]);
+  }
+  S.orbit = (S.orbit + dt * P.orbit * P.orbit * 15) % 360;
+  const wr = [2.3, 3.7, 1.9, 3.1];
+  for (let k = 0; k < 4; k++) S.wob[k] = (S.wob[k] + dt * wr[k]) % TAU;
+  S.flow[0] = (S.flow[0] + dt * P.undulationSpeed * 0.12) % TAU;
+  S.flow[1] = (S.flow[1] + dt * P.undulationSpeed * 0.077) % TAU;
+}
+
+function camera(dt){
+  S.relief += (S.reliefRaw - S.relief) * Math.min(1, dt * 0.25);
+  const mv = P.cameraMotion, a = S.orbit * Math.PI / 180;
+  S.camph[0] = (S.camph[0] + dt * 0.054) % TAU; S.camph[1] = (S.camph[1] + dt * 0.136) % TAU;
+  const el = (P.elevation + mv * 25 * Math.sin(S.camph[0] + 1)) * Math.PI / 180;
+  const d = P.distance * (1 + 1.3 * S.relief) * (1 + mv * 0.18 * (1 + Math.sin(S.camph[1])));
+  const pos = [d * Math.cos(el) * Math.sin(a), d * Math.sin(el), d * Math.cos(el) * Math.cos(a)];
+  S.camPos = pos; S.camDist = d;
+  S.camdir = norm3(pos);
+  const fwd = norm3([-pos[0], -pos[1], -pos[2]]);
+  const right = norm3(cross3(fwd, [0, 1, 0]));
+  const up = cross3(right, fwd);
+  S.lightturn = (S.lightturn + dt * P.lightMotion * 0.25) % TAU;
+  const b = 2.4 + S.lightturn, ang = (15 + 80 * P.lightAngle) * Math.PI / 180;
+  S.light = [0, 1, 2].map(k => -fwd[k] * Math.cos(ang) + (right[k] * Math.cos(b) + up[k] * Math.sin(b)) * Math.sin(ang));
+}
+
+function screenJitter(dt){
+  if (P.jitter <= 0){ S.scrCur = [P.scanLow, P.grainLow]; return; }
+  S.scrT -= dt;
+  if (S.scrT <= 0){
+    S.scrTgt = [uniform(P.scanLow, P.scanHigh), uniform(P.grainLow, P.grainHigh)];
+    S.scrT = uniform(0.04, 0.4) / (0.3 + 1.7 * P.jitter);
+  }
+  const k = Math.min(1, dt * (4 + 20 * P.jitter));
+  S.scrCur = [S.scrCur[0] + (S.scrTgt[0] - S.scrCur[0]) * k, S.scrCur[1] + (S.scrTgt[1] - S.scrCur[1]) * k];
+}
+
+// ─── Matrices ───
+function perspective(fovDeg, aspect, near, far){
+  const f = 1 / Math.tan(fovDeg * Math.PI / 360), nf = 1 / (near - far);
+  return [f / aspect,0,0,0, 0,f,0,0, 0,0,(far + near) * nf,-1, 0,0,2 * far * near * nf,0];
+}
+function lookAt(eye, at, up){
+  const z = norm3([eye[0] - at[0], eye[1] - at[1], eye[2] - at[2]]);
+  const x = norm3(cross3(up, z)), y = cross3(z, x);
+  return [x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0, -dot3(x, eye),-dot3(y, eye),-dot3(z, eye),1];
+}
+function mul4(a, b){
+  const o = new Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+  return o;
+}
+
+// ─── Drawing ───
+const fB = new Float32Array(24), fBW = new Float32Array(6), fCap = new Float32Array(6), fG = new Float32Array(24), fGW = new Float32Array(6);
+let frameNo = 0, tSec = 0;
+
+function surfaceUniforms(pr, size, vp){
+  const R = S.R;
+  gl.uniformMatrix3fv(pr.u('uR'), false, [R[0][0], R[1][0], R[2][0], R[0][1], R[1][1], R[2][1], R[0][2], R[1][2], R[2][2]]);
+  gl.uniformMatrix4fv(pr.u('uVP'), false, vp);
+  gl.uniform4f(pr.u('uSurf'), P.roughness, 0, size, 0);
+  gl.uniform2f(pr.u('uFlow'), P.undulation, P.flash);
+  gl.uniform4fv(pr.u('uG'), fG);
+  gl.uniform1fv(pr.u('uGW'), fGW);
+  gl.uniform1i(pr.u('sHeight'), 0);
+  gl.uniform1i(pr.u('sSkin'), 1);
+  gl.uniform4f(pr.u('uColor'), GOLD[0], GOLD[1], GOLD[2], P.brightness);
+  gl.uniform4f(pr.u('uLight'), S.light[0], S.light[1], S.light[2], P.shadowFill);
+  gl.uniform4f(pr.u('uDepth'), S.camPos[0], S.camPos[1], S.camPos[2], P.depthFade);
+  gl.uniform4f(pr.u('uLook'), S.camDist, P.shading, P.ageDimming, 0);
+  gl.uniform4f(pr.u('uTrench'), P.carveLimit, P.trenchDark, 0, 0);
+  gl.uniform3fv(pr.u('uGlowColor'), AMBER);
+  gl.uniform3fv(pr.u('uCarveColor'), CYAN);
+}
+
+function render(dt){
+  tSec += dt; frameNo++;
+  const R = S.R;
+  // brushes and glows, in the sphere's own frame
+  for (let i = 0; i < NB; i++){
+    const d = mulT(R, S.spots[i]);
+    const w = S.wob;
+    const wav = Math.max(0, 1 + P.heightVary * (0.6 * Math.sin(w[0] + i * 1.3) + 0.4 * Math.sin(w[1] + i * 2.1)));
+    const wvi = P.widthVary * (P.modes[i] < 0 ? 0.5 : 1);
+    const wid = S.wides[i] * Math.max(0.2, 1 + wvi * (0.35 * Math.sin(w[2] + i * 0.9) + 0.25 * Math.sin(w[3] + i * 1.7)));
+    let amt = 0;
+    if (S.on[i]) amt = P.modes[i] > 0 ? dt * P.buildRate * 2.5 * P.level * wav * (0.25 + 0.75 * S.press[i])
+                                      : -dt * P.carveDepth * 1.5 * (0.25 + 0.75 * S.press[i]);
+    fB.set([d[0], d[1], d[2], amt], i * 4);
+    const rad = P.widths[i] * wid * 0.5 * Math.PI / 180;
+    fBW[i] = rad; fCap[i] = S.caps[i];
+    fG.set([d[0], d[1], d[2], P.spotGlow * S.glow[i] * P.modes[i]], i * 4);
+    fGW[i] = rad * P.spotGlowSize;
+  }
+  gl.disable(gl.DEPTH_TEST);
+  gl.bindVertexArray(emptyVAO);
+
+  // 1. the living skin
+  gl.bindFramebuffer(gl.FRAMEBUFFER, skinFB); gl.viewport(0, 0, MW, MH);
+  gl.useProgram(progSkin.p);
+  gl.uniform4f(progSkin.u('uSkin'), P.undulationScale, P.swirl, S.flow[0], S.flow[1]);
+  gl.uniform1f(progSkin.u('uRoughScale'), P.roughScale);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  // 2. the height memory, from last frame's
+  const next = 1 - hCur;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, hFB[next]);
+  gl.useProgram(progHeight.p);
+  bindTex(0, hTex[hCur]); gl.uniform1i(progHeight.u('uPrev'), 0);
+  gl.uniform4fv(progHeight.u('uB'), fB);
+  gl.uniform1fv(progHeight.u('uBW'), fBW);
+  gl.uniform1fv(progHeight.u('uCap'), fCap);
+  gl.uniform4f(progHeight.u('uShape'), 0, P.profile, 1 - Math.exp(-dt * P.erosion ** 3 * 0.6), Math.min(0.5, dt * P.weathering ** 3 * 12));
+  gl.uniform4f(progHeight.u('uMore'), 1 - Math.exp(-dt / Math.max(0.1, P.flashDecay)), 0, S.clear ? 1 : 0, 1 - Math.exp(-dt / 1.5));
+  gl.uniform4f(progHeight.u('uPile'), P.heightLimit, 1 - Math.exp(-dt / Math.max(1, P.memoryLength)), Math.min(1, dt / Math.max(0.005, P.flashAttack)), 0);
+  gl.uniform1f(progHeight.u('uCarveLimit'), P.carveLimit);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  hCur = next; S.clear = false;
+
+  // 3. now and then, the highest relief, so the camera can back off as the form grows
+  if (frameNo % 15 === 0){
+    gl.bindFramebuffer(gl.FRAMEBUFFER, redFB); gl.viewport(0, 0, 32, 16);
+    gl.useProgram(progReduce.p);
+    bindTex(0, hTex[hCur]); gl.uniform1i(progReduce.u('uSrc'), 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.readPixels(0, 0, 32, 16, gl.RGBA, gl.FLOAT, redBuf);
+    let m = 0; for (let i = 0; i < redBuf.length; i += 4) m = Math.max(m, redBuf[i]);
+    S.reliefRaw = m;
+  }
+
+  // 4. the organism: the shell first, so it hides the far side, then the grain
+  gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFB); gl.viewport(0, 0, W, H);
+  gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);
+  bindTex(0, hTex[hCur]); bindTex(1, skinTex);
+  const vp = mul4(perspective(P.fov, W / H, 0.05, 60), lookAt(S.camPos, [0, 0, 0], [0, 1, 0]));
+  gl.useProgram(progShell.p);
+  surfaceUniforms(progShell, 0.995, vp);
+  gl.uniform4f(progShell.u('uContour'), P.contourCount, P.contours, P.fill, P.contourWidth);
+  gl.uniform4f(progShell.u('uMax'), 0, P.freshGlow, P.solid, P.bareSkin);
+  gl.bindVertexArray(shellVAO);
+  gl.drawElements(gl.TRIANGLES, shellCount, gl.UNSIGNED_INT, 0);
+  gl.useProgram(progPoints.p);
+  surfaceUniforms(progPoints, 1.0, vp);
+  gl.uniform4f(progPoints.u('uMax'), 0, P.freshGlow, P.bareSkin, 0);
+  gl.uniform1f(progPoints.u('uPointSize'), P.pointSize * Math.min(window.devicePixelRatio || 1, 2));
+  gl.bindVertexArray(pointVAO);
+  gl.drawArrays(gl.POINTS, 0, pointCount);
+  gl.disable(gl.DEPTH_TEST);
+  gl.bindVertexArray(emptyVAO);
+
+  // 5. afterglow
+  const gNext = 1 - glowCur;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, glowFB[gNext]);
+  gl.useProgram(progGlow.p);
+  bindTex(0, sceneTex); bindTex(1, glowTex[glowCur]);
+  gl.uniform1i(progGlow.u('uCur'), 0); gl.uniform1i(progGlow.u('uPrev'), 1);
+  gl.uniform1f(progGlow.u('uAfter'), P.afterglow);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  glowCur = gNext;
+
+  // 6. the phosphor screen, to the page
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H);
+  gl.useProgram(progScreen.p);
+  bindTex(0, glowTex[glowCur]); gl.uniform1i(progScreen.u('uSrc'), 0);
+  gl.uniform4f(progScreen.u('uLook'), S.scrCur[0], S.scrCur[1], 0.6, 0.035);
+  gl.uniform1f(progScreen.u('uTime'), tSec);
+  gl.uniform1f(progScreen.u('uBlack'), P.blackPoint);
+  gl.uniform2f(progScreen.u('uRes'), W, H);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// ─── Panel ───
+const sliders = document.getElementById('sliders');
+let rebuildTimer = null;
+SLIDERS.forEach(([key, label, min, max, stepV]) => {
+  const row = document.createElement('div'); row.className = 'row';
+  row.innerHTML = `<label>${label}</label><input type="range" min="${min}" max="${max}" step="${stepV}" value="${P[key]}"><output></output>`;
+  const input = row.querySelector('input'), out = row.querySelector('output');
+  const show = () => { out.textContent = key === 'points' ? Math.round(P[key] / 1000) + 'k' : (+P[key]).toFixed(2); };
+  input.addEventListener('input', () => {
+    P[key] = parseFloat(input.value); show();
+    if (key === 'points'){ clearTimeout(rebuildTimer); rebuildTimer = setTimeout(() => buildPoints(P.points), 150); }
+  });
+  show(); sliders.appendChild(row);
+});
+const stats = document.getElementById('stats');
+window.addEventListener('keydown', e => {
+  if (e.repeat) return;
+  const n = parseInt(e.key, 10);
+  if (n >= 1 && n <= 6) S.held[n - 1] = true;
+  if (e.key === 'c' || e.key === 'C') S.clear = true;
+  if (e.key === 'h' || e.key === 'H'){ const p = document.getElementById('panel'); p.style.display = p.style.display === 'none' ? '' : 'none'; }
+});
+window.addEventListener('keyup', e => { const n = parseInt(e.key, 10); if (n >= 1 && n <= 6) S.held[n - 1] = false; });
+window.addEventListener('blur', () => S.held.fill(false));
+
+// ─── Loop, capped at 30 frames a second like the rest of the site ───
+let last = performance.now(), fpsCount = 0, fpsT = last, fps = 0, workMs = 0;
+function frame(now){
+  requestAnimationFrame(frame);
+  if (now - last < 1000 / 30 - 2) return;
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  resize();
+  const t0 = performance.now();
+  step(dt); camera(dt); screenJitter(dt); render(dt);
+  workMs += performance.now() - t0;
+  fpsCount++;
+  if (now - fpsT >= 1000){
+    fps = fpsCount * 1000 / (now - fpsT);
+    stats.textContent = `${fps.toFixed(0)} fps (cap 30) · ${(pointCount / 1000).toFixed(0)}k points\n` +
+      `relief ${S.reliefRaw.toFixed(3)} · strokes ${S.strokes}\n` +
+      `brushes ${S.on.map((o, i) => o ? (P.modes[i] > 0 ? '▲' : '▼') : '·').join(' ')}` +
+      (FLOAT_LINEAR ? '' : '\n(half-float height memory)');
+    fpsCount = 0; fpsT = now; workMs = 0;
+  }
+}
+requestAnimationFrame(frame);
+
+// ─── ?bench: draw frames back to back and measure what each really costs, waiting for the
+//     graphics card to finish each one. Works even in a background tab. ───
+if (/[?&]bench\b/.test(location.search)){
+  window.accretionBench = function(frames, buildAll){
+    frames = frames || 60;
+    resize();
+    if (buildAll) S.held.fill(true);
+    const px = new Uint8Array(4), t0 = performance.now();
+    for (let i = 0; i < frames; i++){
+      step(1 / 30); camera(1 / 30); screenJitter(1 / 30); render(1 / 30);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    }
+    const ms = (performance.now() - t0) / frames;
+    S.held.fill(false);
+    return { msPerFrame: +ms.toFixed(2), possibleFps: Math.round(1000 / ms), points: pointCount, size: [W, H], relief: S.reliefRaw, strokes: S.strokes, floatLinear: FLOAT_LINEAR };
+  };
+  window.accretionSet = (k, v) => { P[k] = v; if (k === 'points') buildPoints(v); };
+}
+})();
+</script>
+</body>
+</html>

@@ -30,6 +30,7 @@ This repository is the source of truth and the backup. A decision or asset that 
 |---|---|
 | `index.html` | the whole site in one file: HTML, CSS and JavaScript, with the film stills embedded as base64 and the pixel animations embedded as brightness data |
 | `versions/` | frozen copies of the downloaded checkpoints this repository started from; never edit them |
+| `lab/` | test pages kept apart from the site; `lab/accretion.html` is the Accretion organism from `touchdesigner-visuals` rebuilt in WebGL, in gold, with no sound yet (open it, or add `?bench` to time frames) |
 | `README.md` | a short public description of the branches |
 | `CLAUDE.md` | this file |
 
@@ -130,6 +131,6 @@ The real film stills and titles, about 15, are needed to replace the repeated pl
 
 The Sound Design and About detail views are placeholders and have not been built.
 
-Home needs a reason to come back to. The idea Paulie liked: make Home playable with his own work, a browser version of one of his TouchDesigner visuals (the terrain in `touchdesigner-visuals`, or the organism) that his own sound clips drive, with the home gauges as the controls. Needed from Paulie: which visual, a screen recording of it reacting to sound, three to five short sound clips, and where it sits on Home.
+Home needs a reason to come back to. The idea Paulie liked: make Home playable with his own work, a browser version of one of his TouchDesigner visuals (the terrain in `touchdesigner-visuals`, or the organism) that his own sound clips drive, with the home gauges as the controls. The visual is Accretion. Its browser test is `lab/accretion.html`: about 5 ms a frame at 350,000 points on Paulie's Mac, tuned by eye to his screen recording. Still to do: depth of field, sound (six short clips from Paulie, one per brush, two for carving), keys and touch to play it, and placing it on Home with the gauges as its readouts.
 
 The final domain and URL for the site are not decided.
