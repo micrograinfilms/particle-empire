@@ -43,6 +43,7 @@ This repository is the source of truth and the backup. A decision or asset that 
 | `console-look` | the redesign in progress, described in [[#The console look]]; work happens here unless Paulie says otherwise |
 | `saved/particle-empire-v1` | a frozen copy of the original site; never move or delete it |
 | `saved/console-amber` | the first console look pass, still orange, kept for comparison; never move or delete it |
+| `saved/console-gold-home` | the gold home screen with bigger panels, before the detail views were restyled; never move or delete it |
 
 Branches named `saved/` are fixed restore points. Before a change Paulie may want to come back from, make a new `saved/` branch at the current commit and push it. Never force push. Pushing git tags from Claude's cloud workspace was refused by GitHub, which is why restore points are branches rather than tags.
 
@@ -60,7 +61,9 @@ The `console-look` branch restyles the site after a reference Paulie chose, a sc
 
 **Type.** Press Start 2P for chunky display: the title, the discipline title bars, the name in the System tile. VT323 for labels, readouts, buttons and body text. IBM Plex Mono is still used inside the detail views, which have not been restyled yet.
 
-**Frame.** A rounded monitor housing (`.housing`) holds the screen (`.screen`). Scanlines and the phosphor glow are the screen's `::before` and `::after`. Across the top is a row of readout tiles: System, the date with the clock, Signal, and Status. Along the bottom is a row of dim key chips.
+**Frame.** A rounded monitor housing (`.housing`) holds the screen (`.screen`). Scanlines and the phosphor glow are the screen's `::before` and `::after`. Across the top is a row of three tiles on every screen: System, the menu, and Status. Along the bottom is a row of dim key chips. The date and Signal tiles were removed to make room for the menu.
+
+**Menu.** HOME / CINEMATOGRAPHY / PHOTOGRAPHY / SOUND / ABOUT, in VT323, as plain words with dim slashes, never boxed one by one. The current page is lit and underlined. It is on every screen so moving between pages never changes the top row, and it is a second way into each discipline besides the home panels.
 
 **Side rails.** Six modules on each side. Their labels are small dim text in the top left of each box, not filled bars.
 
@@ -73,7 +76,7 @@ The `console-look` branch restyles the site after a reference Paulie chose, a sc
 | Exposure | Data Shapes |
 | Waveform | Channels |
 
-**Discipline panels.** Cinematography, Photography and Sound Design sit side by side under the title. Each has a dim striped mustard title bar that turns full gold on hover, gets a double outline on hover, frames its animation in a thin inner screen, and has an outlined ENTER button that fills gold on hover. Clicking a panel opens that discipline's detail view while the frame stays in place.
+**Discipline panels.** Cinematography, Photography and Sound Design sit side by side under the title. Each has a dim striped mustard title bar that turns full gold on hover, gets a double outline on hover, frames its animation in a thin inner screen, and has an outlined ENTER button that fills gold on hover. Clicking a panel opens that discipline's detail view while the frame stays in place. The panel row is 1144 px wide at most, 30 percent bigger than the first pass.
 
 **Buttons.** Outlined by default. A lit or primary button is filled gold with dark text and scanline stripes.
 
@@ -89,7 +92,11 @@ The `console-look` branch restyles the site after a reference Paulie chose, a sc
 
 Cinematography's panel is a scanning sensor readout. Photography's is a soft pixelated portrait on the sensor grid. Sound Design's is 40 video frames reduced to an 80 by 58 grid of 4 bit brightness, cross faded and looped back and forth.
 
-The cinematography detail view shows four film stills (Otis Williams, Kilimanjaro and Safari for REI, Run Happy for Brooks, The Mentor) under a gold wash that lifts on hover to show full color. The photography detail view is a two column masonry of street photo series with a hover bar showing the series name and frame count.
+**Detail views.** Entering a discipline hides both side rails and the corner marks, so it reads as a different screen; the top row and bottom chips stay. There is no heading above the work. Films and photo series are small screens in the panel style: a striped title bar with the name and a number, the picture in a thin inner frame with scanlines. Two across, with 56 px between columns and 48 px between rows. Each is 85 percent of its width in the original layout with the rails, which keeps the size in proportion on any screen; the side margin works out to 7.5 percent of the center width plus 175 px.
+
+The cinematography view shows four film stills (Otis Williams, Kilimanjaro and Safari for REI, Run Happy for Brooks, The Mentor). They are repeated four times as a placeholder to show a full page; delete the repeat when the real stills arrive. Each has a footer with the client and a ▸ PLAY button. At rest the still is bright and in full color; on hover it darkens under a gold wash and the big glowing VT323 title with the client under it fades in.
+
+The photography view is a two column masonry of street photo series. At rest the photo is bright with the gold bar at the bottom showing the series name, frame count and ▸ ENTER SERIES; on hover the photo darkens, the bar drops away, and the big glowing title with the frame count fades in.
 
 ## Technical rules
 
@@ -119,8 +126,10 @@ Every prompt written for Claude Code opens by naming this folder and checking it
 
 ## Open items
 
-The detail views behind the discipline panels already use the gold color, but their layout and type are still the original design: IBM Plex Mono labels and the old nav bar. Restyling them in the console look is the next step.
+The real film stills and titles, about 15, are needed to replace the repeated placeholder films.
 
-The Sound Design detail view is a placeholder and has not been built.
+The Sound Design and About detail views are placeholders and have not been built.
+
+Home needs a reason to come back to. The idea Paulie liked: make Home playable with his own work, a browser version of one of his TouchDesigner visuals (the terrain in `touchdesigner-visuals`, or the organism) that his own sound clips drive, with the home gauges as the controls. Needed from Paulie: which visual, a screen recording of it reacting to sound, three to five short sound clips, and where it sits on Home.
 
 The final domain and URL for the site are not decided.
