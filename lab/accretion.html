@@ -61,6 +61,8 @@ const P = {
   widthLfo: 1.8,                           // how fast the widths swing
   lfoShape: 12,                            // higher makes each swell shorter (a sharper peak)
   carveDepth: 1.0, carveLimit: 0.22, trenchDark: 0.9,
+  thinLift: 1.8, massLift: 0.65,           // how high a stroke builds when the brush is thin, and when it is wide
+  carveRough: 0.7,                         // how ragged the carved edges are
   flash: 0.25, flashAttack: 0.1, flashDecay: 1.2, freshGlow: 0.15,
   spotGlow: 1.0, spotGlowSize: 1.3, glowLive: 0.25, glowFade: 1.2, glowFadeFlicker: 0.7,
   bareSkin: 0.22, shading: 0.9, solid: 0.18, lightAngle: 0.75, lightMotion: 0.15, shadowFill: 0.12,
@@ -87,6 +89,8 @@ const SLIDERS = [
   ['passHeight', 'PASS HEIGHT',  0.02, 0.8, 0.01],
   ['widthLfo',   'WIDTH LFO',    0, 4, 0.05],
   ['massWidth',  'MASS WIDTH',   10, 80, 1],
+  ['thinLift',   'THIN LIFT',    0.5, 3, 0.05],
+  ['carveRough', 'CARVE ROUGH',  0, 1.5, 0.05],
   ['carveMass',  'CARVE WIDTH',  6, 60, 1],
   ['lightAngle', 'LIGHT ANGLE',  0, 1, 0.01],
   ['blur',       'BLUR',         0, 1, 0.01],
@@ -205,6 +209,20 @@ uniform vec4 uShape;     // y profile, z erosion this frame, w weathering this f
 uniform vec4 uMore;      // x freshness decay, z clear, w how much of "lately" is forgotten
 uniform vec4 uPile;      // x Height Limit, y age memory fade, z freshness rise
 uniform float uCarveLimit;
+uniform vec3 uSeed[6];   // each carving stroke's own ragged pattern
+uniform float uRough;    // Carve Rough
+float hash3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vnoise(vec3 x){
+  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hash3(i), hash3(i + vec3(1,0,0)), f.x), mix(hash3(i + vec3(0,1,0)), hash3(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash3(i + vec3(0,0,1)), hash3(i + vec3(1,0,1)), f.x), mix(hash3(i + vec3(0,1,1)), hash3(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+// ridged, broken noise: sharp creases rather than soft blobs
+float jag(vec3 q){
+  float s = 0.0, a = 0.55;
+  for (int k = 0; k < 3; k++){ s += (1.0 - abs(vnoise(q) * 2.0 - 1.0)) * a; q = q * 2.3 + 7.1; a *= 0.5; }
+  return s;
+}
 const float PI = 3.14159265;
 vec3 dirOf(vec2 uv){ float lon = (uv.x - 0.5) * 2.0 * PI; float lat = (uv.y - 0.5) * PI;
   return vec3(cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon)); }
@@ -228,8 +246,9 @@ void main(){
     if (uB[i].w == 0.0) continue;
     float ang = acos(clamp(dot(here, normalize(uB[i].xyz)), -1.0, 1.0));
     float x = ang / max(uBW[i], 1e-3);
-    if (x >= 1.0) continue;
+    if (x >= 1.0 + uRough * 0.45) continue;
     if (uB[i].w > 0.0){
+      if (x >= 1.0) continue;
       float f = mix(pow(1.0 - x * x, 2.0), pow(1.0 - x, 4.0), uShape.y);
       float room = max(0.0, 1.0 - added / max(uCap[i], 1e-3));
       float roomAll = max(0.0, 1.0 - h / max(uPile.x, 1e-3));
@@ -238,8 +257,15 @@ void main(){
       mem = max(mem, f);
       fresh = min(1.0, fresh + f * uPile.z);
     } else {
-      float gouge = mix(floorH, max(uPile.x, 0.1), x * x);
-      float cf = pow(1.0 - x * x, 2.0);
+      // the edge is pushed in and out by creased noise, so the cut tears rather than scoops,
+      // and the floor is broken up the same way
+      vec3 q = here * 16.0 + uSeed[i];
+      float n = jag(q);
+      float xr = x + (n - 0.55) * uRough * 0.9;
+      if (xr >= 1.0) continue;
+      xr = max(xr, 0.0);
+      float gouge = mix(floorH * (1.0 - 0.6 * uRough * jag(q * 2.7 + 3.0)), max(uPile.x, 0.1), xr * xr);
+      float cf = mix(pow(1.0 - xr * xr, 2.0), smoothstep(1.0, 0.75, xr), min(uRough, 1.0));
       h += uB[i].w * cf * clamp((h - gouge) / max(uCarveLimit, 0.05), 0.0, 1.0);
     }
   }
@@ -602,7 +628,7 @@ const S = {
   orbit: 0, wob: [0, 0, 0, 0], flow: [0, 0], camph: [0, 0], lightturn: 0, relief: 0, reliefRaw: 0,
   camdir: [0, 0, 1], camPos: [0, 0, P.distance], light: [1, 0.3, 0.2], scrT: 0, scrCur: [P.scanLow, P.grainLow], scrTgt: [P.scanLow, P.grainLow],
   clear: false, strokes: 0, held: new Array(NB).fill(false), widthsRad: new Array(NB).fill(0.1),
-  lfo: [0.0, 2.1, 4.2, 1.0], wdeg: new Array(NB).fill(10), focus: [3, 0, 0.6],
+  lfo: [0.0, 2.1, 4.2, 1.0], wdeg: new Array(NB).fill(10), wshape: new Array(NB).fill(0), cseed: [[0,0,0],[0,0,0],[0,0,0],[0,0,0]], focus: [3, 0, 0.6],
 };
 
 function step(dt){
@@ -645,6 +671,7 @@ function step(dt){
       S.caps[i] = P.passHeight * Math.max(0.1, 1 + P.heightVary * uniform(-0.75, 0.5));
       const wvi = P.widthVary * (P.modes[i] < 0 ? 0.5 : 1);
       S.wides[i] = Math.max(0.2, 1 + wvi * uniform(-0.6, 0.7));
+      S.cseed[i] = [uniform(0, 50), uniform(0, 50), uniform(0, 50)];
       S.strokes++;
     }
     S.on[i] = on; S.won[i] = on;
@@ -668,6 +695,7 @@ function step(dt){
   for (let i = 0; i < NB; i++){
     S.lfo[i] = (S.lfo[i] + dt * P.widthLfo * LFO_RATES[i]) % TAU;
     const shape = Math.pow(0.5 + 0.5 * Math.sin(S.lfo[i]), P.lfoShape);
+    S.wshape[i] = shape;
     S.wdeg[i] = P.modes[i] > 0 ? P.thinWidth + (P.massWidth - P.thinWidth) * shape
                                : P.carveThin + (P.carveMass - P.carveThin) * shape;
   }
@@ -725,6 +753,7 @@ function mul4(a, b){
 }
 
 // ─── Drawing ───
+const fSeed = new Float32Array(18);
 const fB = new Float32Array(24), fBW = new Float32Array(6), fCap = new Float32Array(6), fG = new Float32Array(24), fGW = new Float32Array(6);
 let frameNo = 0, tSec = 0;
 
@@ -758,12 +787,14 @@ function render(dt){
     const wav = Math.max(0, 1 + P.heightVary * (0.6 * Math.sin(w[0] + i * 1.3) + 0.4 * Math.sin(w[1] + i * 2.1)));
     const wvi = P.widthVary * (P.modes[i] < 0 ? 0.5 : 1);
     const wid = S.wides[i] * Math.max(0.2, 1 + wvi * (0.35 * Math.sin(w[2] + i * 0.9) + 0.25 * Math.sin(w[3] + i * 1.7)));
+    const lift = P.modes[i] > 0 ? P.thinLift + (P.massLift - P.thinLift) * S.wshape[i] : 1;
     let amt = 0;
     if (S.on[i]) amt = P.modes[i] > 0 ? dt * P.buildRate * 2.5 * P.level * wav * (0.25 + 0.75 * S.press[i])
                                       : -dt * P.carveDepth * 1.5 * (0.25 + 0.75 * S.press[i]);
-    fB.set([d[0], d[1], d[2], amt], i * 4);
+    fB.set([d[0], d[1], d[2], amt * lift], i * 4);
     const rad = S.wdeg[i] * wid * 0.5 * Math.PI / 180;
-    fBW[i] = rad; fCap[i] = S.caps[i];
+    fBW[i] = rad; fCap[i] = S.caps[i] * lift;
+    fSeed.set(S.cseed[i], i * 3);
     fG.set([d[0], d[1], d[2], P.spotGlow * S.glow[i] * P.modes[i]], i * 4);
     fGW[i] = rad * P.spotGlowSize;
   }
@@ -789,6 +820,8 @@ function render(dt){
   gl.uniform4f(progHeight.u('uMore'), 1 - Math.exp(-dt / Math.max(0.1, P.flashDecay)), 0, S.clear ? 1 : 0, 1 - Math.exp(-dt / 1.5));
   gl.uniform4f(progHeight.u('uPile'), P.heightLimit, 1 - Math.exp(-dt / Math.max(1, P.memoryLength)), Math.min(1, dt / Math.max(0.005, P.flashAttack)), 0);
   gl.uniform1f(progHeight.u('uCarveLimit'), P.carveLimit);
+  gl.uniform3fv(progHeight.u('uSeed'), fSeed);
+  gl.uniform1f(progHeight.u('uRough'), P.carveRough);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   hCur = next; S.clear = false;
 
