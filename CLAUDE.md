@@ -131,6 +131,14 @@ The real film stills and titles, about 15, are needed to replace the repeated pl
 
 The Sound Design and About detail views are placeholders and have not been built.
 
-Home needs a reason to come back to. The idea Paulie liked: make Home playable with his own work, a browser version of one of his TouchDesigner visuals (the terrain in `touchdesigner-visuals`, or the organism) that his own sound clips drive, with the home gauges as the controls. The visual is Accretion. Its browser test is `lab/accretion.html`: about 5 ms a frame at 350,000 points on Paulie's Mac, tuned by eye to his screen recording. Still to do: depth of field, sound (six short clips from Paulie, one per brush, two for carving), keys and touch to play it, and placing it on Home with the gauges as its readouts.
+Home needs a reason to come back to. The idea Paulie liked: make Home playable with his own work, a browser version of one of his TouchDesigner visuals (the terrain in `touchdesigner-visuals`, or the organism) that his own sound clips drive, with the home gauges as the controls. The visual is Accretion. Its browser test is `lab/accretion.html`, which Paulie has approved as it stands: four brushes (three build in amber, one carves in red), any four keys play them, widths swing on slow LFOs with thin strokes building higher, side light, depth of field, faint trails. Paulie is rethinking Home around it, with every gauge measuring or controlling something real.
+
+Ideas Paulie has raised for it, not yet decided or built:
+- Two big cards to start: Auto (plays itself with defaults Paulie picks for a spectacular image fast) and Manual (you play it).
+- A few of the sliders on screen for visitors to play with, styled as console gauges.
+- More hidden controls drifting on their own (roughness and the like), for more variation.
+- A pause, and saving a picture as PNG or JPEG.
+- Later, a game of sculpting wild shapes and fusing them together.
+- Sound: four looping clips, one per brush, held while the key is held. Paulie sends mono 16-bit WAV, 44.1 or 48 kHz, 2 to 8 seconds, cut to loop; the web copies aim at 100 to 150 KB each.
 
 The final domain and URL for the site are not decided.

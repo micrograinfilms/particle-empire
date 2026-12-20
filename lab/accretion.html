@@ -27,6 +27,8 @@
   .row output { text-align: right; font-size: 12px; }
   input[type=range] { width: 100%; accent-color: #FFB000; }
   #keys { margin-top: 8px; color: rgba(255,176,0,0.6); font-size: 12px; }
+  #legend { position: fixed; left: 16px; bottom: 14px; font-size: 12px; letter-spacing: 1px; color: rgba(255,176,0,0.7); }
+  #legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 6px 0 0; vertical-align: -1px; }
   #fail { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 40px; }
 </style>
 </head>
@@ -38,6 +40,7 @@
   <div id="sliders"></div>
   <div id="keys">Press and hold any four keys.<br>Each new key takes the next brush:<br>build, build, build, carve.<br>Esc clears · Tab hides this panel</div>
 </div>
+<div id="legend"><i style="background:#FF7310;box-shadow:0 0 6px #FF7310"></i>AMBER BUILDS &nbsp;&nbsp; <i style="background:#C8180A;box-shadow:0 0 6px #C8180A"></i>RED CARVES</div>
 <div id="fail"></div>
 
 <script>
@@ -51,28 +54,31 @@ const P = {
   level: 1.0, buildRate: 0.8, passHeight: 0.35, heightLimit: 1.3, profile: 0.6,
   roughness: 0.8, roughScale: 9.0,
   erosion: 0.25, weathering: 0.3,
-  undulation: 0.15, undulationSpeed: 1.0, undulationScale: 2.5, swirl: 0.5,
+  undulation: 0.15, undulationSpeed: 2.2, undulationScale: 2.5, swirl: 0.5,
+  backlight: 0.23,                        // a rim of light from behind, so the form lifts off the black
+  breatheLow: 0.1, breatheHigh: 0.25, breatheSpeedLow: 0.4, breatheSpeedHigh: 1.5,   // the surface breathes; the amount and speed wander inside these
   // Four brushes: three build (left, up, right arrows), one carves (down arrow). Each brush's width
   // swings on its own slow LFO, shaped so it spends most of its time thin (jagged lines) and now and
   // then swells into a big mass that pushes the form somewhere new. Degrees, the full width across.
   modes: [1, 1, 1, -1],                    // 1 build, -1 carve
-  thinWidth: 6, massWidth: 42,             // building brushes
+  thinWidth: 6, massWidth: 52,             // building brushes
   carveThin: 16, carveMass: 34,            // the carving brush
   widthLfo: 1.8,                           // how fast the widths swing
   lfoShape: 12,                            // higher makes each swell shorter (a sharper peak)
-  carveDepth: 1.0, carveLimit: 0.22, trenchDark: 0.9,
+  carveDepth: 1.4, carveLimit: 0.3, trenchDark: 0.9,
   thinLift: 1.8, massLift: 0.65,           // how high a stroke builds when the brush is thin, and when it is wide
   carveRough: 0.7,                         // how ragged the carved edges are
   flash: 0.25, flashAttack: 0.1, flashDecay: 1.2, freshGlow: 0.15,
   spotGlow: 1.0, spotGlowSize: 1.3, glowLive: 0.25, glowFade: 1.2, glowFadeFlicker: 0.7,
-  bareSkin: 0.22, shading: 0.9, solid: 0.18, lightAngle: 0.75, lightMotion: 0.15, shadowFill: 0.12,
+  bareSkin: 0.22, shading: 0.9, solid: 0.18, lightAngle: 1.0, lightSide: 1.0, shadowFill: 0.12,
+  lightTravel: 60,                         // seconds for the light to cross from one side to the other; 0 parks it at Light Side
   points: 350000, pointSize: 1.6,
   contours: 0.5, contourCount: 18, contourWidth: 1.0, fill: 0.3,
   distance: 4.8, elevation: 15, cameraMotion: 0.4, orbit: 0.3, fov: 35, depthFade: 0.8, focus: 0.5, blur: 0.25,
   ageDimming: 0.5, memoryLength: 40,
   heightVary: 0.5, widthVary: 0.4,
   burstLength: 2.0, autoBurst: 0.5,
-  afterglow: 0.55, brightness: 1.6,
+  afterglow: 0.75, brightness: 1.6,
   scanLow: 0.05, scanHigh: 0.333, grainLow: 0.013, grainHigh: 0.033, jitter: 0.5, blackPoint: 0.03,
 };
 const GOLD  = [1.0, 0.690, 0.0];     // #FFB000, the site's phosphor
@@ -84,6 +90,10 @@ const SLIDERS = [
   ['points',     'POINTS',       50000, 400000, 10000],
   ['pointSize',  'POINT SIZE',   0.5, 4, 0.1],
   ['spin',       'SPIN',         0, 1, 0.01],
+  ['breatheLow',  'BREATHE LOW',  0, 1, 0.01],
+  ['breatheHigh', 'BREATHE HIGH', 0, 1, 0.01],
+  ['breatheSpeedLow',  'BR. SPEED LOW',  0, 6, 0.05],
+  ['breatheSpeedHigh', 'BR. SPEED HIGH', 0, 6, 0.05],
   ['autoBurst',  'AUTO BURST',   0, 2, 0.05],
   ['buildRate',  'BUILD RATE',   0, 2, 0.01],
   ['passHeight', 'PASS HEIGHT',  0.02, 0.8, 0.01],
@@ -92,7 +102,10 @@ const SLIDERS = [
   ['thinLift',   'THIN LIFT',    0.5, 3, 0.05],
   ['carveRough', 'CARVE ROUGH',  0, 1.5, 0.05],
   ['carveMass',  'CARVE WIDTH',  6, 60, 1],
+  ['lightTravel', 'LIGHT TRAVEL', 0, 180, 1],
+  ['lightSide',  'LIGHT SIDE',   0, 1, 0.01],
   ['lightAngle', 'LIGHT ANGLE',  0, 1, 0.01],
+  ['backlight',  'BACKLIGHT',    0, 2, 0.01],
   ['blur',       'BLUR',         0, 1, 0.01],
   ['erosion',    'EROSION',      0, 1, 0.01],
   ['afterglow',  'TRAILS',       0, 0.95, 0.01],
@@ -289,7 +302,7 @@ const float PI = 3.14159265;
 uniform sampler2D sHeight; uniform sampler2D sSkin;
 uniform mat3 uR;          // the sphere's orientation: world = uR * local
 uniform vec4 uSurf;       // x Roughness, z size, w breathing
-uniform vec2 uFlow;       // x Undulation, y Flash
+uniform vec3 uFlow;       // x Undulation, y Flash, z Breathe
 uniform vec4 uG[6];       // brush glows: direction, w brightness (+ build, - carve)
 uniform float uGW[6];     // glow radii
 vec2 uvOf(vec3 d){ return vec2(atan(d.z, d.x) / (2.0 * PI) + 0.5, asin(clamp(d.y, -1.0, 1.0)) / PI + 0.5); }
@@ -299,7 +312,7 @@ float relief(vec3 d, out float fresh, out float mem){
   vec4 k = textureLod(sSkin, uv, 0.0);
   fresh = t.g; mem = t.a;
   float h = t.r > 0.0 ? max(0.0, t.r + uSurf.x * (k.g - 0.3) * t.r * 1.8) : t.r;
-  return h + uFlow.x * k.r * (0.12 + h) + uFlow.y * fresh * fresh * 0.6;
+  return h + uFlow.x * k.r * (0.12 + h) + uFlow.z * k.r + uFlow.y * fresh * fresh * 0.6;
 }
 vec2 glowAt(vec3 d){
   vec2 g = vec2(0.0);
@@ -321,6 +334,7 @@ uniform mat4 uVP;
 uniform vec4 uColor;     // rgb, w brightness
 uniform vec4 uMax;       // y Fresh Glow, z Bare Skin
 uniform vec4 uLight;     // xyz direction the light comes from, w Shadow Fill
+uniform float uBack;     // Backlight
 uniform vec4 uDepth;     // camera position, w Depth Fade
 uniform vec4 uLook;      // x camera distance, y Shading, z Age Dimming
 uniform vec4 uTrench;    // x Carve Limit, y Trench Darkness
@@ -353,13 +367,16 @@ void main(){
   float trench = 1.0 - uTrench.y * smoothstep(0.0, max(uTrench.x, 0.02), dug);
   float bright = uColor.w * mix(uMax.z, 1.0, smoothstep(0.0, 0.6, k)) * (1.0 + uMax.y * 1.5 * fresh) * depthF * shade * age * trench;
   vec3 base = uColor.rgb * bright;
+  float facing = clamp(dot(nw, normalize(uDepth.xyz - p)), 0.0, 1.0);
+  float rim = pow(1.0 - facing, 3.0) * (0.6 + 0.4 * nw.y) * uBack;   // the backlight catches the edges, more from above
+  base += mix(uColor.rgb, vec3(1.0, 0.82, 0.45), 0.35) * rim * uColor.w * mix(0.5, 1.0, depthF) * (0.6 + 0.6 * k);
   vec2 g = clamp(glowAt(d), 0.0, 1.0);
   float lum = max(dot(base, vec3(0.3, 0.5, 0.2)), 0.35 * depthF);
   vec3 col = mix(base, uGlowColor * lum * uGlowGain, g.x);
-  col = mix(col, uCarveColor * (0.55 + lum), g.y);   // carving glows a steady red, even in the groove
+  col = mix(col, uCarveColor * (0.9 + lum), g.y);   // carving glows a strong red, even in the groove
   vCol = col; vDist = dist;
   gl_Position = uVP * vec4(p, 1.0);
-  gl_PointSize = uPointSize * (0.7 + 0.7 * k);
+  gl_PointSize = uPointSize * (0.7 + 0.7 * k) * (1.0 - 0.75 * g.y);   // under the red, the grain thins away
 }`;
 const POINT_FS = HEAD + `in vec3 vCol; in float vDist; layout(location = 0) out vec4 o; layout(location = 1) out vec4 oD;
 void main(){ o = vec4(vCol, 1.0); oD = vec4(vDist, 0.0, 0.0, 1.0); }`;
@@ -387,7 +404,7 @@ void main(){
 const SHELL_FS = HEAD + `
 uniform vec4 uContour;   // x lines per unit of height, y brightness, z Fill, w line width
 uniform vec4 uColor; uniform vec4 uMax;  // uMax: y Fresh Glow, z Solid, w Bare Skin
-uniform vec4 uLight; uniform vec4 uDepth; uniform vec4 uLook; uniform vec4 uTrench;
+uniform vec4 uLight; uniform vec4 uDepth; uniform vec4 uLook; uniform vec4 uTrench; uniform float uBack;
 uniform vec3 uGlowColor; uniform vec3 uCarveColor; uniform float uGlowGain;
 in vec4 vColor; in vec3 vWorld; layout(location = 0) out vec4 o; layout(location = 1) out vec4 oD;
 void main(){
@@ -408,9 +425,11 @@ void main(){
   float age = mix(1.0, mix(1.0 - uLook.z, 1.0, mem), smoothstep(0.0, 0.08, h));
   float body = uMax.z * mix(uMax.w, 1.0, smoothstep(0.0, 0.6, k)) * shade * age * trench;
   vec3 col = uColor.rgb * (body + (line * uContour.y * (1.0 + uMax.y * 1.5 * fresh) * mix(1.0, 0.6, dug) + uContour.z * k * 0.5) * age) * depthF;
+  float rim = pow(1.0 - clamp(dot(n, normalize(uDepth.xyz - vWorld)), 0.0, 1.0), 3.0) * (0.6 + 0.4 * n.y) * uBack;
+  col += uColor.rgb * rim * uMax.z * 1.5;
   float g = clamp(abs(vColor.a), 0.0, 1.0);
   float lum = max(dot(col, vec3(0.3, 0.5, 0.2)), 0.35 * depthF);
-  col = mix(col, vColor.a >= 0.0 ? uGlowColor * lum * uGlowGain : uCarveColor * (0.55 + lum), g);
+  col = mix(col, vColor.a >= 0.0 ? uGlowColor * lum * uGlowGain : uCarveColor * (0.9 + lum), g);
   o = vec4(col, 1.0);
   oD = vec4(dist, 0.0, 0.0, 1.0);
 }`;
@@ -420,8 +439,8 @@ void main(){
 const DOF_FS = HEAD + `
 in vec2 vUV; out vec4 o;
 uniform sampler2D uSrc; uniform sampler2D uDist;
-uniform vec4 uFocus;   // x focus distance, y blur radius in pixels, z how fast blur grows per unit of distance
-float coc(float d){ if (d <= 0.0 || d > 1e4) return uFocus.y; return clamp(abs(d - uFocus.x) * uFocus.z, 0.0, 1.0) * uFocus.y; }
+uniform vec4 uFocus;   // x focus distance, y blur radius in pixels, z sharp band either side, w distance over which blur grows to full
+float coc(float d){ if (d <= 0.0 || d > 1e4) return uFocus.y; return smoothstep(uFocus.z, uFocus.z + uFocus.w, abs(d - uFocus.x)) * uFocus.y; }
 void main(){
   vec2 uv = vUV;
   vec2 px = 1.0 / vec2(textureSize(uSrc, 0));
@@ -596,6 +615,13 @@ let seed = 7;
 function rand(){ seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
 const uniform = (a, b) => a + (b - a) * rand();
 const TAU = Math.PI * 2;
+// Smooth 1D noise between 0 and 1 (a slow drunken walk): random values at whole numbers, eased between.
+function drift(t, seed){
+  const h = n => { const x = Math.sin((n + seed * 17.13) * 127.1) * 43758.5453; return x - Math.floor(x); };
+  const i = Math.floor(t), f = t - i, e = f * f * f * (f * (f * 6 - 15) + 10);
+  const a = h(i), b = h(i + 1), c = h(i + 2);
+  return a + (b - a) * e * 0.85 + (c - b) * 0.15 * e * e;   // a touch of the next step, so it never sits flat
+}
 const NB = 4;
 const RATES = [[0.23,0.133,0.247],[0.17,0.29,0.11],[0.31,0.19,0.157],[0.13,0.223,0.29],[0.27,0.107,0.193],[0.19,0.271,0.137]];
 const START = [[0,0.3,1],[0,-0.3,1],[0.5,0,0.9],[-0.5,0,0.9],[0.3,0.5,0.8],[-0.3,-0.5,0.8]].map(norm3);
@@ -702,8 +728,12 @@ function step(dt){
   S.orbit = (S.orbit + dt * P.orbit * P.orbit * 15) % 360;
   const wr = [2.3, 3.7, 1.9, 3.1];
   for (let k = 0; k < 4; k++) S.wob[k] = (S.wob[k] + dt * wr[k]) % TAU;
-  S.flow[0] = (S.flow[0] + dt * P.undulationSpeed * 0.12) % TAU;
-  S.flow[1] = (S.flow[1] + dt * P.undulationSpeed * 0.077) % TAU;
+  // breathe and its speed drift on slow noise, each between its low and high
+  S.wander = (S.wander || 0) + dt;
+  S.breatheNow = P.breatheLow + (P.breatheHigh - P.breatheLow) * drift(S.wander / 9, 11);
+  S.speedNow = P.breatheSpeedLow + (P.breatheSpeedHigh - P.breatheSpeedLow) * drift(S.wander / 13, 37);
+  S.flow[0] = (S.flow[0] + dt * S.speedNow * 0.12) % TAU;
+  S.flow[1] = (S.flow[1] + dt * S.speedNow * 0.077) % TAU;
 }
 
 function camera(dt){
@@ -718,10 +748,16 @@ function camera(dt){
   const fwd = norm3([-pos[0], -pos[1], -pos[2]]);
   const right = norm3(cross3(fwd, [0, 1, 0]));
   const up = cross3(right, fwd);
-  const front = d - (1 + 0.8 * S.relief);
-  S.focus = [front + (P.focus - 0.5) * 2, P.blur * 16 * (H / 720), 0.6 / Math.max(1, 1 + 0.8 * S.relief)];
-  S.lightturn = (S.lightturn + dt * P.lightMotion * 0.25) % TAU;
-  const b = 2.4 + S.lightturn, ang = (15 + 80 * P.lightAngle) * Math.PI / 180;
+  S.focus = [d - 1.0 + (P.focus - 0.5), P.blur * 16 * (H / 720), 0.2, 0.6];   // focus on the near face; sharp for 0.2 either side, full blur 0.6 further
+  // the light crosses left to right and back over the top, Light Travel seconds each way, easing at the ends
+  let side = P.lightSide;
+  if (P.lightTravel > 0){
+    if (S.lightPh === undefined) S.lightPh = Math.acos(1 - 2 * P.lightSide);
+    S.lightPh = (S.lightPh + dt * Math.PI / P.lightTravel) % TAU;
+    side = 0.5 - 0.5 * Math.cos(S.lightPh);
+  } else S.lightPh = undefined;
+  S.side = side;
+  const b = Math.PI * (1 - side), ang = (15 + 80 * P.lightAngle) * Math.PI / 180;   // Light Side: 0 left, 0.5 top, 1 right; it stays where it is put
   S.light = [0, 1, 2].map(k => -fwd[k] * Math.cos(ang) + (right[k] * Math.cos(b) + up[k] * Math.sin(b)) * Math.sin(ang));
 }
 
@@ -762,13 +798,14 @@ function surfaceUniforms(pr, size, vp){
   gl.uniformMatrix3fv(pr.u('uR'), false, [R[0][0], R[1][0], R[2][0], R[0][1], R[1][1], R[2][1], R[0][2], R[1][2], R[2][2]]);
   gl.uniformMatrix4fv(pr.u('uVP'), false, vp);
   gl.uniform4f(pr.u('uSurf'), P.roughness, 0, size, 0);
-  gl.uniform2f(pr.u('uFlow'), P.undulation, P.flash);
+  gl.uniform3f(pr.u('uFlow'), P.undulation, P.flash, S.breatheNow || P.breatheLow);
   gl.uniform4fv(pr.u('uG'), fG);
   gl.uniform1fv(pr.u('uGW'), fGW);
   gl.uniform1i(pr.u('sHeight'), 0);
   gl.uniform1i(pr.u('sSkin'), 1);
   gl.uniform4f(pr.u('uColor'), GOLD[0], GOLD[1], GOLD[2], P.brightness);
   gl.uniform4f(pr.u('uLight'), S.light[0], S.light[1], S.light[2], P.shadowFill);
+  gl.uniform1f(pr.u('uBack'), P.backlight);
   gl.uniform4f(pr.u('uDepth'), S.camPos[0], S.camPos[1], S.camPos[2], P.depthFade);
   gl.uniform4f(pr.u('uLook'), S.camDist, P.shading, P.ageDimming, 0);
   gl.uniform4f(pr.u('uTrench'), P.carveLimit, P.trenchDark, 0, 0);
@@ -878,7 +915,7 @@ function render(dt){
   gl.useProgram(progDof.p);
   bindTex(0, sceneTex); bindTex(1, distTex);
   gl.uniform1i(progDof.u('uSrc'), 0); gl.uniform1i(progDof.u('uDist'), 1);
-  gl.uniform4f(progDof.u('uFocus'), S.focus[0], S.focus[1], S.focus[2], 0);
+  gl.uniform4f(progDof.u('uFocus'), S.focus[0], S.focus[1], S.focus[2], S.focus[3]);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
   // 6. afterglow
@@ -955,6 +992,7 @@ function frame(now){
     fps = fpsCount * 1000 / (now - fpsT);
     stats.textContent = `${fps.toFixed(0)} fps (cap 30) · ${(pointCount / 1000).toFixed(0)}k points\n` +
       `relief ${S.reliefRaw.toFixed(3)} · strokes ${S.strokes}\n` +
+      `light side ${(S.side ?? P.lightSide).toFixed(2)} · breathe ${(S.breatheNow ?? 0).toFixed(2)} at speed ${(S.speedNow ?? 0).toFixed(2)}\n` +
       `brushes ${S.on.map((o, i) => (keyNames[i] ? keyNames[i] + ':' : '') + (o ? (P.modes[i] > 0 ? '▲' : '▼') : '·')).join(' ')}` +
       (FLOAT_LINEAR ? '' : '\n(half-float height memory)');
     fpsCount = 0; fpsT = now; workMs = 0;
