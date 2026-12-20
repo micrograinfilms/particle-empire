@@ -83,6 +83,8 @@ const P = {
   widthLfo: 1.8,                           // how fast the widths swing
   lfoShape: 6,                             // higher makes each swell shorter (a sharper peak)
   carveDepth: 1.4, carveLimit: 0.3, trenchDark: 0.9,
+  // Terraform's own heights and thin width, for one, two and three keys (three uses massLift)
+  terraThinLift: 3.4, terraRidgeLift: 2.0, terraThinWidth: 13,
   thinLift: 1.8, massLift: 0.65,           // how high a stroke builds when the brush is thin, and when it is wide
   thinLiftLow: 0.5, thinLiftHigh: 3.0,     // thin lift wanders between these, and pass height between its low and high
   carveRough: 1.0,                         // how ragged the carved edges are
@@ -753,7 +755,7 @@ function step(dt){
     S.wshape[i] = shape;
     S.wdeg[i] = P.modes[i] > 0 ? P.thinWidth + (P.massWidth - P.thinWidth) * shape
                                : P.carveThin + (P.carveMass - P.carveThin) * shape;
-    if (terra){ S.wshape[i] = [0, 0.35, 1, 1][i]; S.wdeg[i] = [P.thinWidth, P.ridgeWidth, P.massWidth, P.carveMass][i]; }
+    if (terra){ S.wshape[i] = [0, 0.35, 1, 1][i]; S.wdeg[i] = [P.terraThinWidth, P.ridgeWidth, P.massWidth, P.carveMass][i]; }
   }
   const ret = document.getElementById('reticle');
   ret.classList.toggle('on', tier > 0); ret.classList.toggle('carve', tier === NB);
@@ -862,7 +864,9 @@ function render(dt){
     const wvi = P.widthVary * (P.modes[i] < 0 ? 0.5 : 1);
     const wid = S.wides[i] * Math.max(0.2, 1 + wvi * (0.35 * Math.sin(w[2] + i * 0.9) + 0.25 * Math.sin(w[3] + i * 1.7)));
     const tl = S.thinLiftNow ?? P.thinLift;
-    const lift = P.modes[i] > 0 ? tl + (P.massLift - tl) * S.wshape[i] : 1;
+    const lift = P.modes[i] < 0 ? 1
+               : S.mode === 'terra' ? [P.terraThinLift, P.terraRidgeLift, P.massLift][i]
+               : tl + (P.massLift - tl) * S.wshape[i];
     let amt = 0;
     if (S.on[i]) amt = P.modes[i] > 0 ? dt * P.buildRate * 2.5 * P.level * wav * (0.25 + 0.75 * S.press[i])
                                       : -dt * P.carveDepth * 1.5 * (0.25 + 0.75 * S.press[i]);
@@ -870,7 +874,9 @@ function render(dt){
     const rad = S.wdeg[i] * wid * 0.5 * Math.PI / 180;
     fBW[i] = rad; fCap[i] = S.caps[i] * lift;
     fSeed.set(S.cseed[i], i * 3);
-    fG.set([d[0], d[1], d[2], P.spotGlow * S.glow[i] * P.modes[i]], i * 4);
+    // in Terraform the carver shows no red on the surface: only the frame turns red
+    const glowOn = !(S.mode === 'terra' && P.modes[i] < 0);
+    fG.set([d[0], d[1], d[2], glowOn ? P.spotGlow * S.glow[i] * P.modes[i] : 0], i * 4);
     fGW[i] = rad * P.spotGlowSize;
   }
   gl.disable(gl.DEPTH_TEST);
