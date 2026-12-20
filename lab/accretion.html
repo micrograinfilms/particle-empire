@@ -50,10 +50,10 @@
 // ─── Settings. The scene's own values live in TouchDesigner's binary file, so these are
 //     chosen to match its notes; the sliders below tune the important ones live. ───
 const P = {
-  spin: 0.42, spotSpeed: 0.3, spotFacing: 0.9,
+  spin: 0.42, spinLow: 0.24, spinHigh: 0.75, spotSpeed: 0.3, spotFacing: 0.9,
   level: 1.0, buildRate: 0.8, passHeight: 0.35, passHeightLow: 0.3, passHeightHigh: 0.8, heightLimit: 1.3, profile: 0.6,
   roughness: 0.8, roughScale: 9.0,
-  erosion: 0.25, weathering: 0.3,
+  erosion: 0.25, erosionLow: 0, erosionHigh: 0.2, weathering: 0.3,
   undulation: 0.15, undulationSpeed: 2.2, undulationScale: 2.5, swirl: 0.5,
   backlight: 0.23,                        // a rim of light from behind, so the form lifts off the black
   breatheLow: 0.1, breatheHigh: 0.25, breatheSpeedLow: 0.4, breatheSpeedHigh: 1.5,   // the surface breathes; the amount and speed wander inside these
@@ -75,11 +75,11 @@ const P = {
   lightTravel: 60,                         // seconds for the light to cross from one side to the other; 0 parks it at Light Side
   points: 350000, pointSize: 1.6,
   contours: 0.5, contourCount: 18, contourWidth: 1.0, fill: 0.3,
-  distance: 4.8, elevation: 15, cameraMotion: 0.4, orbit: 0.3, fov: 35, depthFade: 0.8, focus: 0.5, blur: 0.25,
+  distance: 4.8, elevation: 15, cameraMotion: 0.4, orbit: 0.3, fov: 35, depthFade: 0.8, focus: 0.5, blur: 0.21,
   ageDimming: 0.5, memoryLength: 40,
   heightVary: 0.5, widthVary: 0.4,
   burstLength: 2.0, autoBurst: 0.5,
-  afterglow: 0.75, brightness: 1.6,
+  afterglow: 0, brightness: 1.6,
   scanLow: 0.05, scanHigh: 0.333, grainLow: 0.013, grainHigh: 0.033, jitter: 0.5, blackPoint: 0.03,
 };
 const GOLD  = [1.0, 0.690, 0.0];     // #FFB000, the site's phosphor
@@ -90,7 +90,8 @@ const GLOW_GAIN = 1.15;              // how bright a glow is against the surface
 const SLIDERS = [
   ['points',     'POINTS',       50000, 400000, 10000],
   ['pointSize',  'POINT SIZE',   0.5, 4, 0.1],
-  ['spin',       'SPIN',         0, 1, 0.01],
+  ['spinLow',    'SPIN LOW',     0, 1, 0.01],
+  ['spinHigh',   'SPIN HIGH',    0, 1, 0.01],
   ['breatheLow',  'BREATHE LOW',  0, 1, 0.01],
   ['breatheHigh', 'BREATHE HIGH', 0, 1, 0.01],
   ['breatheSpeedLow',  'BR. SPEED LOW',  0, 6, 0.05],
@@ -110,8 +111,8 @@ const SLIDERS = [
   ['lightAngle', 'LIGHT ANGLE',  0, 1, 0.01],
   ['backlight',  'BACKLIGHT',    0, 2, 0.01],
   ['blur',       'BLUR',         0, 1, 0.01],
-  ['erosion',    'EROSION',      0, 1, 0.01],
-  ['afterglow',  'TRAILS',       0, 0.95, 0.01],
+  ['erosionLow',  'EROSION LOW',  0, 1, 0.01],
+  ['erosionHigh', 'EROSION HIGH', 0, 1, 0.01],
 ];
 
 const cv = document.getElementById('cv');
@@ -670,7 +671,7 @@ function step(dt){
   const toCam = dot3(axis, S.camdir);
   axis = norm3([axis[0] - 0.8 * toCam * S.camdir[0], axis[1] - 0.8 * toCam * S.camdir[1], axis[2] - 0.8 * toCam * S.camdir[2]]);
   // the speed breathes gently between about two thirds and one and a third of Spin
-  const sp = P.spin * 0.9 * (1 + 0.35 * Math.sin(ph[6] * 0.7) + 0.15 * Math.sin(ph[7] * 1.3));
+  const sp = (S.spinNow ?? P.spin) * 0.9 * (1 + 0.35 * Math.sin(ph[6] * 0.7) + 0.15 * Math.sin(ph[7] * 1.3));
   S.R = orthonormal(matmul(rotation([axis[0] * sp, axis[1] * sp, axis[2] * sp], dt), S.R));
   // Auto Burst fires bursts on random brushes
   if (P.autoBurst > 0){
@@ -733,6 +734,8 @@ function step(dt){
   for (let k = 0; k < 4; k++) S.wob[k] = (S.wob[k] + dt * wr[k]) % TAU;
   // breathe and its speed drift on slow noise, each between its low and high
   S.wander = (S.wander || 0) + dt;
+  S.spinNow = P.spinLow + (P.spinHigh - P.spinLow) * drift(S.wander / 15, 89);
+  S.erosionNow = P.erosionLow + (P.erosionHigh - P.erosionLow) * drift(S.wander / 12, 97);
   S.thinLiftNow = P.thinLiftLow + (P.thinLiftHigh - P.thinLiftLow) * drift(S.wander / 7, 53);
   S.passNow = P.passHeightLow + (P.passHeightHigh - P.passHeightLow) * drift(S.wander / 11, 71);
   S.breatheNow = P.breatheLow + (P.breatheHigh - P.breatheLow) * drift(S.wander / 9, 11);
@@ -859,7 +862,7 @@ function render(dt){
   gl.uniform4fv(progHeight.u('uB'), fB);
   gl.uniform1fv(progHeight.u('uBW'), fBW);
   gl.uniform1fv(progHeight.u('uCap'), fCap);
-  gl.uniform4f(progHeight.u('uShape'), 0, P.profile, 1 - Math.exp(-dt * P.erosion ** 3 * 0.6), Math.min(0.5, dt * P.weathering ** 3 * 12));
+  gl.uniform4f(progHeight.u('uShape'), 0, P.profile, 1 - Math.exp(-dt * (S.erosionNow ?? P.erosion) ** 3 * 0.6), Math.min(0.5, dt * P.weathering ** 3 * 12));
   gl.uniform4f(progHeight.u('uMore'), 1 - Math.exp(-dt / Math.max(0.1, P.flashDecay)), 0, S.clear ? 1 : 0, 1 - Math.exp(-dt / 1.5));
   gl.uniform4f(progHeight.u('uPile'), P.heightLimit, 1 - Math.exp(-dt / Math.max(1, P.memoryLength)), Math.min(1, dt / Math.max(0.005, P.flashAttack)), 0);
   gl.uniform1f(progHeight.u('uCarveLimit'), P.carveLimit);
@@ -999,6 +1002,7 @@ function frame(now){
     stats.textContent = `${fps.toFixed(0)} fps (cap 30) · ${(pointCount / 1000).toFixed(0)}k points\n` +
       `relief ${S.reliefRaw.toFixed(3)} · strokes ${S.strokes}\n` +
       `thin lift ${(S.thinLiftNow ?? 0).toFixed(2)} · pass height ${(S.passNow ?? 0).toFixed(2)}\n` +
+      `spin ${(S.spinNow ?? 0).toFixed(2)} · erosion ${(S.erosionNow ?? 0).toFixed(2)}\n` +
       `light side ${(S.side ?? P.lightSide).toFixed(2)} · breathe ${(S.breatheNow ?? 0).toFixed(2)} at speed ${(S.speedNow ?? 0).toFixed(2)}\n` +
       `brushes ${S.on.map((o, i) => (keyNames[i] ? keyNames[i] + ':' : '') + (o ? (P.modes[i] > 0 ? '▲' : '▼') : '·')).join(' ')}` +
       (FLOAT_LINEAR ? '' : '\n(half-float height memory)');
