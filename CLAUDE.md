@@ -30,7 +30,7 @@ This repository is the source of truth and the backup. A decision or asset that 
 |---|---|
 | `index.html` | the whole site in one file: HTML, CSS and JavaScript, with the film stills embedded as base64 and the pixel animations embedded as brightness data |
 | `versions/` | frozen copies of the downloaded checkpoints this repository started from; never edit them |
-| `lab/` | test pages kept apart from the site; `lab/accretion.html` is the Accretion organism from `touchdesigner-visuals` rebuilt in WebGL, in gold, with no sound yet (open it, or add `?bench` to time frames) |
+| `lab/` | test pages kept apart from the site; `lab/accretion.html` is the Accretion organism from `touchdesigner-visuals` rebuilt in WebGL, in gold, with no sound yet (open it, or add `?bench` to time frames; `?embed` hides the panel for use inside a page). `lab/home.html` is a copy of the live home with Accretion in the center screen, a welcome note with text links in place of the title and cards; a mockup, `index.html` is unchanged. Serve the folder (`python3 -m http.server 8765 --bind 127.0.0.1`) to view them |
 | `README.md` | a short public description of the branches |
 | `CLAUDE.md` | this file |
 
