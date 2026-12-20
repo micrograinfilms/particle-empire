@@ -133,6 +133,13 @@ The Sound Design and About detail views are placeholders and have not been built
 
 Home needs a reason to come back to. The idea Paulie liked: make Home playable with his own work, a browser version of one of his TouchDesigner visuals (the terrain in `touchdesigner-visuals`, or the organism) that his own sound clips drive, with the home gauges as the controls. The visual is Accretion. Its browser test is `lab/accretion.html`, which Paulie has approved as it stands: four brushes (three build in amber, one carves in red), any four keys play them, widths swing on slow LFOs with thin strokes building higher, side light, depth of field, faint trails. Paulie is rethinking Home around it, with every gauge measuring or controlling something real.
 
+Next changes Paulie asked for in Terraform (not done yet):
+- Carving: only the frame and its center dot turn red. Drop the big red glow on the surface, so you can watch the destruction underneath.
+- 1 key (thin slices): a little wider and taller.
+- 2 keys (ridge): the width is right; taller.
+- 3 keys (mass): looks great, leave it.
+- Then try the three cards as see-through windows along the bottom of the center screen.
+
 Ideas Paulie has raised for it, not yet decided or built:
 - Two big cards to start: Auto (plays itself with defaults Paulie picks for a spectacular image fast) and Manual (you play it).
 - A few of the sliders on screen for visitors to play with, styled as console gauges.
