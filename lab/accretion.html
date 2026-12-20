@@ -29,6 +29,21 @@
   #keys { margin-top: 8px; color: rgba(255,176,0,0.6); font-size: 12px; }
   #legend { position: fixed; left: 16px; bottom: 14px; font-size: 12px; letter-spacing: 1px; color: rgba(255,176,0,0.7); }
   #legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 6px 0 0; vertical-align: -1px; }
+  #modes { margin: 4px 0 8px; font-size: 12px; color: rgba(255,176,0,0.75); }
+  #modes button { font: inherit; letter-spacing: 1px; background: none; color: rgba(255,176,0,0.6); border: 1px solid rgba(255,176,0,0.35); padding: 2px 8px; margin-left: 4px; cursor: pointer; }
+  #modes button.on { color: #000; background: #FFB000; border-color: #FFB000; }
+  /* Terraform: a frame at the very center marks where your brush lands */
+  #reticle { position: fixed; left: 50%; top: 50%; width: 120px; height: 80px; transform: translate(-50%, -50%); pointer-events: none; opacity: 0; transition: opacity .4s; }
+  body.terra #reticle { opacity: 0.55; }
+  #reticle i { position: absolute; width: 16px; height: 16px; border: 0 solid #FFB000; }
+  #reticle i:nth-child(1) { left: 0; top: 0; border-width: 1px 0 0 1px; }
+  #reticle i:nth-child(2) { right: 0; top: 0; border-width: 1px 1px 0 0; }
+  #reticle i:nth-child(3) { left: 0; bottom: 0; border-width: 0 0 1px 1px; }
+  #reticle i:nth-child(4) { right: 0; bottom: 0; border-width: 0 1px 1px 0; }
+  #reticle b { position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px; background: #FFB000; }
+  body.terra #reticle.on { opacity: 1; filter: drop-shadow(0 0 4px #FF7310); }
+  #reticle.carve i { border-color: #E0200C; } #reticle.carve b { background: #E0200C; }
+  body.terra #reticle.carve { filter: drop-shadow(0 0 5px #C8180A); }
   #fail { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 40px; }
 </style>
 </head>
@@ -37,10 +52,12 @@
 <div id="panel">
   <h1>ACCRETION · WEB TEST</h1>
   <div id="stats">starting…</div>
+  <div id="modes">MODE<button data-m="auto">AUTO</button><button data-m="terra">TERRAFORM</button></div>
   <div id="sliders"></div>
-  <div id="keys">Press and hold any four keys.<br>Each new key takes the next brush:<br>build, build, build, carve.<br>Esc clears · Tab hides this panel</div>
+  <div id="keys">Auto builds by itself.<br>Terraform: hold keys, the brush lands in the frame.<br>1 key thin slices · 2 a ridge · 3 a mass · 4 carves.<br>Esc clears · Tab hides this panel</div>
 </div>
 <div id="legend"><i style="background:#FF7310;box-shadow:0 0 6px #FF7310"></i>AMBER BUILDS &nbsp;&nbsp; <i style="background:#C8180A;box-shadow:0 0 6px #C8180A"></i>RED CARVES</div>
+<div id="reticle"><i></i><i></i><i></i><i></i><b></b></div>
 <div id="fail"></div>
 
 <script>
@@ -61,7 +78,7 @@ const P = {
   // swings on its own slow LFO, shaped so it spends most of its time thin (jagged lines) and now and
   // then swells into a big mass that pushes the form somewhere new. Degrees, the full width across.
   modes: [1, 1, 1, -1],                    // 1 build, -1 carve
-  thinWidth: 9, massWidth: 52,             // building brushes
+  thinWidth: 9, ridgeWidth: 22, massWidth: 52,   // Terraform uses thin, ridge and mass for one, two and three keys             // building brushes
   carveThin: 16, carveMass: 43,            // the carving brush
   widthLfo: 1.8,                           // how fast the widths swing
   lfoShape: 6,                             // higher makes each swell shorter (a sharper peak)
@@ -679,7 +696,9 @@ function step(dt){
   const sp = (S.spinNow ?? P.spin) * 0.9 * (1 + 0.35 * Math.sin(ph[6] * 0.7) + 0.15 * Math.sin(ph[7] * 1.3));
   S.R = orthonormal(matmul(rotation([axis[0] * sp, axis[1] * sp, axis[2] * sp], dt), S.R));
   // Auto Burst fires bursts on random brushes
-  if (P.autoBurst > 0){
+  const terra = S.mode === 'terra';
+  const tier = terra ? Math.min(down.size, NB) : 0;   // Terraform: how many keys are held picks the brush
+  if (!terra && P.autoBurst > 0){
     S.auto -= dt;
     if (S.auto <= 0){
       const b = Math.floor(rand() * NB);
@@ -699,7 +718,8 @@ function step(dt){
     const s = S.spots[i], kk = Math.min(1, dt * (0.2 + 2 * P.spotSpeed));
     S.spots[i] = norm3([s[0] + (tgt[0] - s[0]) * kk, s[1] + (tgt[1] - s[1]) * kk, s[2] + (tgt[2] - s[2]) * kk]);
     S.burst[i] = Math.max(0, S.burst[i] - dt);
-    const inp = S.held[i] ? 1 : 0;          // a held key stands in for a voice's SOUNDING
+    if (terra){ S.spots[i] = S.camdir.slice(); S.burst[i] = 0; }   // every brush sits under the frame at the center
+    const inp = terra ? (i === tier - 1 ? 1 : 0) : (S.held[i] ? 1 : 0);          // a held key stands in for a voice's SOUNDING
     const on = inp > 0.5 || S.burst[i] > 0;
     S.press[i] = on ? 1 : 0;
     if (on && !S.won[i]){
@@ -733,7 +753,10 @@ function step(dt){
     S.wshape[i] = shape;
     S.wdeg[i] = P.modes[i] > 0 ? P.thinWidth + (P.massWidth - P.thinWidth) * shape
                                : P.carveThin + (P.carveMass - P.carveThin) * shape;
+    if (terra){ S.wshape[i] = [0, 0.35, 1, 1][i]; S.wdeg[i] = [P.thinWidth, P.ridgeWidth, P.massWidth, P.carveMass][i]; }
   }
+  const ret = document.getElementById('reticle');
+  ret.classList.toggle('on', tier > 0); ret.classList.toggle('carve', tier === NB);
   S.orbit = (S.orbit + dt * P.orbit * P.orbit * 15) % 360;
   const wr = [2.3, 3.7, 1.9, 3.1];
   for (let k = 0; k < 4; k++) S.wob[k] = (S.wob[k] + dt * wr[k]) % TAU;
@@ -974,6 +997,16 @@ const stats = document.getElementById('stats');
 const keyBrush = new Map(), keyNames = new Array(NB).fill('');
 let nextBrush = 0;
 const down = new Set();
+// Auto grows on its own; Terraform builds only while you hold keys, under the frame at the center.
+function setMode(m){
+  S.mode = m; S.auto = 0.3;
+  document.body.classList.toggle('terra', m === 'terra');
+  document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  if (window.parent !== window) window.parent.postMessage({ accretionMode: m }, location.origin);
+}
+window.accretionMode = setMode;
+document.querySelectorAll('#modes button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.m)));
+setMode('auto');
 function refreshHeld(){ S.held.fill(false); down.forEach(code => { S.held[keyBrush.get(code)] = true; }); }
 window.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -986,6 +1019,7 @@ window.addEventListener('keydown', e => {
     keyNames[nextBrush] = e.key.length === 1 ? e.key.toUpperCase() : e.key.replace('Arrow', '').slice(0, 5);
     nextBrush = (nextBrush + 1) % NB;
   }
+  if (S.mode !== 'terra') setMode('terra');   // pressing a key takes the controls
   down.add(e.code); refreshHeld();
 });
 window.addEventListener('keyup', e => { down.delete(e.code); if (keyBrush.has(e.code)) refreshHeld(); });

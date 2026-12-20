@@ -877,6 +877,20 @@
   .welcome p { margin: 0 0 12px; }
   .welcome a { color: var(--amber-hi); font-weight: 600; text-decoration: none; border-bottom: 1px solid rgba(255,176,0,0.35); }
   .welcome a:hover { border-bottom-color: var(--amber-hi); text-shadow: var(--glow-txt); }
+  /* the two ways to play, always up on either side of the organism */
+  .mode { position: absolute; top: 50%; transform: translateY(-50%); z-index: 6; width: 220px; cursor: pointer;
+    background: rgba(12,8,0,0.55); border: 1px solid rgba(255,176,0,0.3); backdrop-filter: blur(2px);
+    font-family: 'IBM Plex Mono', monospace; font-weight: 300; font-size: 13px; line-height: 1.55; color: rgba(255,176,0,0.6);
+    transition: border-color .3s, color .3s, box-shadow .3s; }
+  .mode-auto { left: 30px; } .mode-terra { right: 30px; }
+  .mode h3 { margin: 0; padding: 6px 10px; font-family: var(--px); font-weight: normal; font-size: 11px; letter-spacing: 2px;
+    color: rgba(255,176,0,0.7); border-bottom: 1px solid rgba(255,176,0,0.3); display: flex; justify-content: space-between; }
+  .mode h3 span { font-family: var(--vt); font-size: 15px; letter-spacing: 1px; }
+  .mode p { margin: 0; padding: 10px 12px 12px; }
+  .mode b { font-weight: 600; color: rgba(255,176,0,0.85); }
+  .mode:hover { border-color: rgba(255,176,0,0.6); }
+  .mode.on { border-color: var(--amber-hi); color: rgba(255,176,0,0.85); box-shadow: 0 0 14px rgba(255,176,0,0.18); }
+  .mode.on h3 { background: var(--amber-hi); color: #000; border-bottom-color: var(--amber-hi); }
 </style>
 </head>
 <body>
@@ -955,11 +969,18 @@
       <iframe id="accretionFrame" src="accretion.html?embed" title="Accretion"></iframe>
       <div class="welcome">
         <h2>PARTICLE EMPIRE</h2>
-        <p>Welcome. Something is alive in here. Hold down any four keys and it grows under your hands: amber builds, red carves. Let go and it keeps breathing on its own.</p>
         <p>View my <a href="#" class="welcome-link" data-view="cinematography">commercial cinematography</a>, my <a href="#" class="welcome-link" data-view="photography">street photography</a>, or my <a href="#" class="welcome-link" data-view="sound">sound experiments</a>.</p>
       </div>
       <div class="empire-field">
         <canvas id="empireCv" style="width:100%; height:100%;"></canvas>
+      </div>
+      <div class="mode mode-auto on" data-mode="auto">
+        <h3>AUTO <span>● RUNNING</span></h3>
+        <p>It grows by itself. Unseen brushes wander the surface, building and carving, while the light sweeps and the skin breathes. Sit back and watch it become something.</p>
+      </div>
+      <div class="mode mode-terra" data-mode="terra">
+        <h3>TERRAFORM <span>○ READY</span></h3>
+        <p>You build. It turns under the frame at the center, and your brush lands there.<br><b>1 key</b> thin slices<br><b>2 keys</b> a ridge<br><b>3 keys</b> a mass<br><b>4 keys</b> carves<br>Let go and it rests. Esc starts over.</p>
       </div>
       <div class="device-nav">
 
@@ -1970,6 +1991,17 @@
     w.dispatchEvent(new w.KeyboardEvent(type, { code: e.code, key: e.key, repeat: e.repeat }));
   }));
   window.addEventListener('blur', () => { const w = f.contentWindow; if (w) w.dispatchEvent(new w.Event('blur')); });
+  // the two mode panels: click one to switch; Accretion reports back when a key press switches it
+  const modes = document.querySelectorAll('.mode');
+  function showMode(m){
+    modes.forEach(el => {
+      const on = el.dataset.mode === m;
+      el.classList.toggle('on', on);
+      el.querySelector('h3 span').textContent = on ? '● RUNNING' : '○ READY';
+    });
+  }
+  modes.forEach(el => el.addEventListener('click', () => { const w = f.contentWindow; if (w && w.accretionMode) w.accretionMode(el.dataset.mode); showMode(el.dataset.mode); }));
+  window.addEventListener('message', e => { if (e.origin === location.origin && e.data && e.data.accretionMode) showMode(e.data.accretionMode); });
 })();
 </script>
 </body>
