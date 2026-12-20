@@ -906,6 +906,26 @@
   .vt-menu a:hover path, .vt-menu a.active path { stroke: #FFC23A; }
   .vt-menu a:hover svg, .vt-menu a.active svg { filter: blur(0.35px) drop-shadow(0 0 2px rgba(255,176,0,1)) drop-shadow(0 0 9px rgba(255,150,0,0.7)); }
   @keyframes vtFlicker { 0%, 100% { opacity: 1; } 31% { opacity: 0.9; } 32% { opacity: 1; } 67% { opacity: 0.94; } 68% { opacity: 1; } 69% { opacity: 0.88; } 70% { opacity: 1; } }
+  /* In the screen, not on it: no top band; the space runs to the top and the title and menu float in it,
+     hazy like the rest of the space. Status sits alone in the top right corner, over the right rail. */
+  .screen { grid-template-rows: 0 1fr 32px; }
+  .top-bar { position: static; height: 0; display: block; border: 0; padding: 0; }
+  .vt-head { grid-column: 1 / -1; position: absolute; top: calc(44px + 7%); left: 0; right: 0; margin: 0 auto; width: max-content; z-index: 20; gap: 16px; }
+  .tile-stat { position: absolute; top: 16px; right: 16px; width: 200px; height: 62px; z-index: 20; background: rgba(10,6,0,0.9); }
+  .right-rail { margin-top: 70px; }
+  .vt-title path { stroke-width: 2.6px; }
+  .vt-title svg { filter: blur(1.1px) drop-shadow(0 0 3px rgba(255,176,0,0.85)) drop-shadow(0 0 18px rgba(255,150,0,0.45)); }
+  .vt-menu { gap: 32px; }
+  /* the screen bend draws the words a little below where the page thinks they are, so each link reaches
+     well below its letters: the hover catches from below as well as from above */
+  .vt-menu a { padding: 8px 12px 26px; margin-bottom: -18px; }
+  .vt-menu path { stroke-width: 1.8px; }
+  .vt-menu svg { filter: blur(0.7px) drop-shadow(0 0 3px rgba(255,176,0,0.35)); }
+  .vt-menu a:hover svg, .vt-menu a.active svg { filter: blur(0.7px) drop-shadow(0 0 3px rgba(255,176,0,1)) drop-shadow(0 0 12px rgba(255,150,0,0.7)); }
+  .center-detail { padding-top: 250px; }
+  /* Home: the scene draws the title and menu, so the flat ones show only on the other pages */
+  .screen:not(.in-detail) .vt-head { visibility: hidden; }
+  .vt3d-hit { position: absolute; z-index: 7; display: none; }
   /* The whole screen bends like curved CRT glass (map made in the script at the end) */
   .screen { filter: url(#crt); }
 </style>
@@ -981,6 +1001,12 @@
     <!-- LANDING VIEW -->
     <div class="center-landing" id="landingView">
       <iframe id="accretionFrame" src="accretion.html?embed" title="Accretion"></iframe>
+      <!-- On Home the title and menu are drawn inside the scene; these invisible areas sit over each word -->
+      <a href="#" class="cn-item vt3d-hit" data-view="home" data-i="-1" aria-label="Particle Empire, home"></a>
+      <a href="#" class="cn-item vt3d-hit" data-view="cinematography" data-i="0" aria-label="Cinematography"></a>
+      <a href="#" class="cn-item vt3d-hit" data-view="photography" data-i="1" aria-label="Photography"></a>
+      <a href="#" class="cn-item vt3d-hit" data-view="sound" data-i="2" aria-label="Sound"></a>
+      <a href="#" class="cn-item vt3d-hit" data-view="about" data-i="3" aria-label="About"></a>
       <div class="empire-field">
         <canvas id="empireCv" style="width:100%; height:100%;"></canvas>
       </div>
@@ -1994,12 +2020,38 @@
     let d = '';
     [...text].forEach((ch, n) => (S[ch] || []).forEach(([x0, y0, x1, y1]) => { d += `M${n * 6 + x0} ${y0}L${n * 6 + x1} ${y1}`; }));
     const svg = document.createElementNS(NS, 'svg');
-    const h = el.classList.contains('vt-title') ? 30 : 12;
+    const h = el.classList.contains('vt-title') ? 48 : 17;
     svg.setAttribute('viewBox', `0 0 ${w} 6`);
     svg.setAttribute('height', h); svg.setAttribute('width', (h * w / 6).toFixed(1));
     const path = document.createElementNS(NS, 'path'); path.setAttribute('d', d);
     svg.appendChild(path); el.appendChild(svg);
   });
+})();
+// Home: turn on the title and menu in the scene, keep the invisible areas over the words, and light the hovered one
+(function(){
+  const frame = document.getElementById('accretionFrame');
+  const hits = [...document.querySelectorAll('.vt3d-hit')];
+  const win = () => frame.contentWindow;
+  const turnOn = () => { const w = win(); if (w && w.accretionMenu) w.accretionMenu({ on: true }); };
+  frame.addEventListener('load', turnOn); turnOn();
+  hits.forEach(a => {
+    a.addEventListener('mouseenter', () => { const w = win(); if (w && w.accretionMenu) w.accretionMenu({ hover: +a.dataset.i }); });
+    a.addEventListener('mouseleave', () => { const w = win(); if (w && w.accretionMenu) w.accretionMenu({ hover: -1 }); });
+  });
+  (function place(){
+    const w = win(), boxes = w && w.accretionMenuBoxes;
+    if (boxes && boxes.length === 5 && frame.offsetWidth > 2){
+      const ox = frame.offsetLeft, oy = frame.offsetTop;
+      // the screen bend draws the words lower than they really are, so each area reaches further down than up
+      boxes.forEach((b, k) => {
+        const a = hits[k];   // box 0 is the title, 1 to 4 the menu
+        a.style.display = 'block';
+        a.style.left = (ox + b.x - 10) + 'px'; a.style.top = (oy + b.y - 6) + 'px';
+        a.style.width = (b.w + 20) + 'px'; a.style.height = (b.h + 22) + 'px';
+      });
+    }
+    requestAnimationFrame(place);
+  })();
 })();
 // The bend: a displacement map that makes each point show what lies a little further out from the center,
 // more so toward the corners, the way curved CRT glass looks

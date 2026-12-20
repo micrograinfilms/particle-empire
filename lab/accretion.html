@@ -98,8 +98,9 @@ const P = {
   ageDimming: 0.5, memoryLength: 40,
   // the floating title: wireframe pixel letters up and back in space, fuzzy and glowing
   // titleStyle 0: flat vector lines, head on; 1: the wireframe pixel blocks, tilted back
-  title: 0, titleStyle: 0, titleHeight: 3.6, titleDistance: 10, titleTilt: 0, titleSize: 0.075, titleDepth: 1.5,
+  title: 0, titleStyle: 0, titleHeight: 4.1, titleDistance: 10, titleTilt: 0, titleSize: 0.075, titleDepth: 1.5,
   titleBright: 1.8, titleGlow: 0.3, titleHalo: 14, titleSoft: 0.9, titleSway: 0.3,
+  menuScale: 0.4, menuSpacing: 7, menuGap: 4.2, titleHaze: 0.35,   // the menu under the title, and how hazy depth of field makes them
   sparkles: 0,   // how often bursts of sparks fly off the letters
 
   heightVary: 0.5, widthVary: 0.4,
@@ -151,6 +152,7 @@ const SLIDERS = [
   ['titleSize',     'TITLE SIZE',   0.03, 0.15, 0.001],
   ['sparkles',      'SPARKLES',     0, 4, 0.05],
   ['titleStyle',    'TITLE 3D',     0, 1, 1],
+  ['titleHaze',     'TITLE HAZE',   0, 1, 0.01],
 ];
 
 const cv = document.getElementById('cv');
@@ -564,16 +566,19 @@ void main(){
   vLoc = vec2(t > 0.5 ? L + uHalo : -uHalo, sd * uHalo); vLen = L; vI = aI;
 }`;
 const TITLE_FS = HEAD + `
-in vec2 vLoc; in float vLen; in float vI; layout(location = 0) out vec4 o;
+in vec2 vLoc; in float vLen; in float vI; layout(location = 0) out vec4 o; layout(location = 1) out vec4 oD;
 uniform vec3 uTitle;   // x core brightness, y glow, z halo radius in pixels
-uniform float uPx;
+uniform float uPx; uniform float uDistOut;
 void main(){
   float a = max(0.0, max(-vLoc.x, vLoc.x - vLen));
   float d = length(vec2(a, vLoc.y));
   float core = exp(-d * d / (uPx * uPx * 0.8));
   float halo = exp(-d * d / (uTitle.z * uTitle.z * 0.18));
   vec3 amber = vec3(1.0, 0.69, 0.0);
-  o = vec4(amber * (core * uTitle.x + halo * uTitle.y) * vI, 1.0);
+  float k = (core * uTitle.x + halo * uTitle.y) * vI;
+  if (uDistOut > 0.0 && k < 0.01) discard;
+  o = vec4(amber * k, 1.0);
+  oD = vec4(uDistOut, 0.0, 0.0, 1.0);
 }`;
 const progTitle  = program(TITLE_VS, TITLE_FS, ['aA', 'aB', 'aI']);
 const progSkin   = program(FULL_VS, SKIN_FS);
@@ -685,7 +690,38 @@ const STROKES = {
   L: [[0,0,0,6],[0,6,4,6]],
   E: [[4,0,0,0],[0,0,0,6],[0,6,4,6],[0,3,3,3]],
   M: [[0,6,0,0],[0,0,2,2],[2,2,4,0],[4,0,4,6]],
+  B: [[0,0,0,6],[0,0,3,0],[3,0,4,1],[4,1,4,2],[4,2,3,3],[3,3,0,3],[3,3,4,4],[4,4,4,5],[4,5,3,6],[3,6,0,6]],
+  D: [[0,0,0,6],[0,0,2,0],[2,0,4,2],[4,2,4,4],[4,4,2,6],[2,6,0,6]],
+  G: [[4,0,0,0],[0,0,0,6],[0,6,4,6],[4,6,4,3],[4,3,2,3]],
+  H: [[0,0,0,6],[4,0,4,6],[0,3,4,3]],
+  N: [[0,6,0,0],[0,0,4,6],[4,6,4,0]],
+  O: [[0,0,4,0],[4,0,4,6],[4,6,0,6],[0,6,0,0]],
+  S: [[4,0,0,0],[0,0,0,3],[0,3,4,3],[4,3,4,6],[4,6,0,6]],
+  U: [[0,0,0,6],[0,6,4,6],[4,6,4,0]],
+  Y: [[0,0,2,2],[4,0,2,2],[2,2,2,6]],
 };
+// On the Home page the title has the menu under it, both in the scene. Each word is a group with its own
+// brightness, so the page can light the one under the mouse; the page also reads where each word lands on screen.
+const MENU = ['CINEMATOGRAPHY', 'PHOTOGRAPHY', 'SOUND', 'ABOUT'];
+const menuState = { on: false, hover: -1, active: -1 };
+let titleGroups = null, groupBoxes = [], groupBright = [1, 0.5, 0.5, 0.5, 0.5];
+window.accretionMenuBoxes = [];
+window.accretionMenu = o => { const was = menuState.on; Object.assign(menuState, o); if (menuState.on !== was) titleStyleBuilt = -1; };
+function strokesOf(text, ox, oy, k, out, g, groups){
+  [...text].forEach((ch, n) => (STROKES[ch] || []).forEach(([x0, y0, x1, y1]) => {
+    out.push([ox + (n * 6 + x0) * k, oy - y0 * k, 0], [ox + (n * 6 + x1) * k, oy - y1 * k, 0]); groups.push(g); }));
+}
+function menuLines(){
+  const out = [], groups = [], boxes = [];
+  const tw = 'PARTICLE EMPIRE'.length * 6 - 2;
+  strokesOf('PARTICLE EMPIRE', -tw / 2, 3, 1, out, 0, groups); boxes.push([-tw / 2, -3, tw / 2, 3]);
+  const k = P.menuScale, gap = P.menuSpacing, widths = MENU.map(w => (w.length * 6 - 2) * k);
+  let x = -(widths.reduce((a, b) => a + b, 0) + gap * (MENU.length - 1)) / 2;
+  const top = -3 - P.menuGap;
+  MENU.forEach((w, i) => { strokesOf(w, x, top, k, out, i + 1, groups); boxes.push([x, top - 6 * k, x + widths[i], top]); x += widths[i] + gap; });
+  groupBoxes = boxes; titleGroups = groups;
+  return new Float32Array(out.flat());
+}
 function vectorLines(text){
   const w = text.length * 6 - 2, segs = [];
   [...text].forEach((ch, n) => (STROKES[ch] || []).forEach(([x0, y0, x1, y1]) =>
@@ -693,12 +729,14 @@ function vectorLines(text){
   return new Float32Array(segs.flat());
 }
 const titleVAO = gl.createVertexArray(), titleBuf = gl.createBuffer();
+let frameDt = 1 / 30;
 let titleSegs = null, titleStyleBuilt = -1, titleData = new Float32Array(0);
 const sparks = [];
 let sparkT = 1.5;
 function buildTitle(){
-  titleSegs = P.titleStyle >= 0.5 ? titleLines('PARTICLE EMPIRE', P.titleDepth) : vectorLines('PARTICLE EMPIRE');
-  titleStyleBuilt = P.titleStyle >= 0.5 ? 1 : 0;
+  titleGroups = null;
+  titleSegs = menuState.on ? menuLines() : P.titleStyle >= 0.5 ? titleLines('PARTICLE EMPIRE', P.titleDepth) : vectorLines('PARTICLE EMPIRE');
+  titleStyleBuilt = menuState.on ? 2 : P.titleStyle >= 0.5 ? 1 : 0;
   gl.bindVertexArray(titleVAO);
   gl.bindBuffer(gl.ARRAY_BUFFER, titleBuf);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);  gl.vertexAttribDivisor(0, 1);
@@ -735,7 +773,7 @@ function fillTitle(){
   const nL = titleSegs.length / 6, need = (nL + sparks.length) * 7;
   if (titleData.length < need) titleData = new Float32Array(need + 700);
   let o = 0;
-  for (let i = 0; i < nL; i++){ for (let j = 0; j < 6; j++) titleData[o++] = titleSegs[i * 6 + j]; titleData[o++] = 1; }
+  for (let i = 0; i < nL; i++){ for (let j = 0; j < 6; j++) titleData[o++] = titleSegs[i * 6 + j]; titleData[o++] = titleGroups ? groupBright[titleGroups[i]] : 1; }
   for (const s of sparks){
     const fade = 1 - s.age / s.life, tw = 0.6 + 0.4 * Math.sin(s.age * 40 + s.tw);
     titleData[o++] = s.p[0]; titleData[o++] = s.p[1]; titleData[o++] = 0.01;
@@ -1017,7 +1055,7 @@ function surfaceUniforms(pr, size, vp){
 }
 
 function render(dt){
-  tSec += dt; frameNo++;
+  tSec += dt; frameNo++; frameDt = dt;
   const R = S.R;
   // brushes and glows, in the sphere's own frame
   for (let i = 0; i < NB; i++){
@@ -1114,7 +1152,7 @@ function render(dt){
   gl.uniform1f(progPoints.u('uPointSize'), P.pointSize * Math.min(window.devicePixelRatio || 1, 2));
   gl.bindVertexArray(pointVAO);
   gl.drawArrays(gl.POINTS, 0, pointCount);
-  if (P.title > 0 && titleSegs && S.camF) drawTitle(vp);
+  if ((P.title > 0 || menuState.on) && titleSegs && S.camF) drawTitle(vp);
   gl.disable(gl.DEPTH_TEST);
   gl.bindVertexArray(emptyVAO);
 
@@ -1151,8 +1189,12 @@ function render(dt){
 // swaying and bobbing a little. It writes no distance, so depth of field treats it as far away and softens it.
 function drawTitle(vp){
   const F = S.camF, Rt = S.camR, U = S.camU, Z = F.map(v => -v);
-  if ((P.titleStyle >= 0.5 ? 1 : 0) !== titleStyleBuilt) buildTitle();
-  const flat = titleStyleBuilt === 0;
+  if ((menuState.on ? 2 : P.titleStyle >= 0.5 ? 1 : 0) !== titleStyleBuilt) buildTitle();
+  const flat = titleStyleBuilt !== 1;
+  for (let g = 1; g < 5; g++){   // the word under the mouse brightens, the others rest dim
+    const tgt = menuState.hover === g - 1 ? 1.35 : menuState.active === g - 1 ? 1.1 : 0.5;
+    groupBright[g] += (tgt - groupBright[g]) * Math.min(1, frameDt * 10);
+  }
   const sw = flat ? 0 : P.titleSway * (0.10 * Math.sin(tSec * 0.071) + 0.05 * Math.sin(tSec * 0.113 + 1));
   const R1 = [0, 1, 2].map(k => Rt[k] * Math.cos(sw) + Z[k] * Math.sin(sw));
   const Z1 = [0, 1, 2].map(k => -Rt[k] * Math.sin(sw) + Z[k] * Math.cos(sw));
@@ -1165,7 +1207,21 @@ function drawTitle(vp){
   const M = new Float32Array([R1[0] * s, R1[1] * s, R1[2] * s, 0,  U2[0] * s, U2[1] * s, U2[2] * s, 0,
                               Z2[0] * s, Z2[1] * s, Z2[2] * s, 0,  C[0], C[1], C[2], 1]);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE]);
+  if (menuState.on){   // where each word lands on screen, in the page's pixels, for the page's hover and click areas
+    const MV = mul4(vp, Array.from(M)), cw = cv.clientWidth, ch = cv.clientHeight;
+    window.accretionMenuBoxes = groupBoxes.map(([x0, y0, x1, y1]) => {
+      const pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => {
+        const c = [0, 1, 3].map(r => MV[r] * x + MV[4 + r] * y + MV[12 + r]);
+        return [(c[0] / c[2] * 0.5 + 0.5) * cw, (0.5 - c[1] / c[2] * 0.5) * ch];
+      });
+      const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+      return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+    });
+  }
+  // the words write a distance a little past the sharp band, so depth of field hazes them the way it does the far side
+  const distOut = menuState.on ? S.focus[0] + S.focus[2] + S.focus[3] * P.titleHaze : 0;
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0, distOut > 0 ? gl.COLOR_ATTACHMENT1 : gl.NONE]);
+
   gl.depthMask(false);
   gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE, gl.ONE);
   gl.useProgram(progTitle.p);
@@ -1175,6 +1231,7 @@ function drawTitle(vp){
   gl.uniform1f(progTitle.u('uHalo'), P.titleHalo * dpr);
   gl.uniform1f(progTitle.u('uPx'), dpr * P.titleSoft);
   gl.uniform3f(progTitle.u('uTitle'), P.titleBright, P.titleGlow, P.titleHalo * dpr);
+  gl.uniform1f(progTitle.u('uDistOut'), distOut);
   const count = fillTitle(), nL = titleSegs.length / 6;
   gl.bindVertexArray(titleVAO);
   gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, nL);
