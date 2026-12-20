@@ -96,6 +96,12 @@ const P = {
   contours: 0.5, contourCount: 18, contourWidth: 1.0, fill: 0.3,
   distance: 4.8, elevation: 15, cameraMotion: 0.4, orbit: 0.3, fov: 35, depthFade: 0.8, focus: 0.5, blur: 0.21,
   ageDimming: 0.5, memoryLength: 40,
+  // the floating title: wireframe pixel letters up and back in space, fuzzy and glowing
+  // titleStyle 0: flat vector lines, head on; 1: the wireframe pixel blocks, tilted back
+  title: 0, titleStyle: 0, titleHeight: 3.6, titleDistance: 10, titleTilt: 0, titleSize: 0.075, titleDepth: 1.5,
+  titleBright: 1.8, titleGlow: 0.3, titleHalo: 14, titleSoft: 0.9, titleSway: 0.3,
+  sparkles: 0,   // how often bursts of sparks fly off the letters
+
   heightVary: 0.5, widthVary: 0.4,
   burstLength: 2.0, autoBurst: 0.5,
   afterglow: 0, brightness: 1.6,
@@ -135,6 +141,16 @@ const SLIDERS = [
   ['roughnessLow',  'JAGGED LOW',  0, 1.5, 0.01],
   ['roughnessHigh', 'JAGGED HIGH', 0, 1.5, 0.01],
   ['lfoShape',   'THIN BIAS',    1, 16, 0.5],
+  ['titleBright',   'TITLE BRIGHT', 0, 3, 0.01],
+  ['titleGlow',     'TITLE GLOW',   0, 1.5, 0.01],
+  ['titleHalo',     'TITLE HALO',   2, 40, 1],
+  ['titleSoft',     'TITLE FUZZ',   0.5, 6, 0.1],
+  ['titleHeight',   'TITLE HEIGHT', 0, 5, 0.01],
+  ['titleDistance', 'TITLE DIST',   1, 16, 0.1],
+  ['titleTilt',     'TITLE TILT',   0, 70, 1],
+  ['titleSize',     'TITLE SIZE',   0.03, 0.15, 0.001],
+  ['sparkles',      'SPARKLES',     0, 4, 0.05],
+  ['titleStyle',    'TITLE 3D',     0, 1, 1],
 ];
 
 const cv = document.getElementById('cv');
@@ -529,6 +545,37 @@ void main(){
   o = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
+// The title: each line is a soft capsule drawn in screen space, a thin bright core in a wide halo
+const TITLE_VS = HEAD + `
+in vec3 aA; in vec3 aB; in float aI;
+uniform mat4 uVP; uniform mat4 uM; uniform vec2 uRes; uniform float uHalo;
+out vec2 vLoc; out float vLen; out float vI;
+void main(){
+  vec4 ca = uVP * (uM * vec4(aA, 1.0)), cb = uVP * (uM * vec4(aB, 1.0));
+  vec2 sa = ca.xy / ca.w * 0.5 * uRes, sb = cb.xy / cb.w * 0.5 * uRes;
+  vec2 dv = sb - sa; float L = length(dv); vec2 dir = L > 1e-4 ? dv / L : vec2(1.0, 0.0);
+  vec2 nrm = vec2(-dir.y, dir.x);
+  int k = gl_VertexID % 6;
+  float t = (k == 1 || k == 2 || k == 4) ? 1.0 : 0.0;
+  float sd = (k == 2 || k == 4 || k == 5) ? 1.0 : -1.0;
+  vec4 c = t > 0.5 ? cb : ca;
+  vec2 off = nrm * sd * uHalo + dir * (t > 0.5 ? 1.0 : -1.0) * uHalo;
+  gl_Position = c + vec4(off / (0.5 * uRes) * c.w, 0.0, 0.0);
+  vLoc = vec2(t > 0.5 ? L + uHalo : -uHalo, sd * uHalo); vLen = L; vI = aI;
+}`;
+const TITLE_FS = HEAD + `
+in vec2 vLoc; in float vLen; in float vI; layout(location = 0) out vec4 o;
+uniform vec3 uTitle;   // x core brightness, y glow, z halo radius in pixels
+uniform float uPx;
+void main(){
+  float a = max(0.0, max(-vLoc.x, vLoc.x - vLen));
+  float d = length(vec2(a, vLoc.y));
+  float core = exp(-d * d / (uPx * uPx * 0.8));
+  float halo = exp(-d * d / (uTitle.z * uTitle.z * 0.18));
+  vec3 amber = vec3(1.0, 0.69, 0.0);
+  o = vec4(amber * (core * uTitle.x + halo * uTitle.y) * vI, 1.0);
+}`;
+const progTitle  = program(TITLE_VS, TITLE_FS, ['aA', 'aB', 'aI']);
 const progSkin   = program(FULL_VS, SKIN_FS);
 const progHeight = program(FULL_VS, HEIGHT_FS);
 const progReduce = program(FULL_VS, REDUCE_FS);
@@ -585,6 +632,120 @@ function resize(){
 // ─── Geometry ───
 const emptyVAO = gl.createVertexArray();
 function norm3(v){ const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }
+
+// the title's letters: a 5x7 pixel font, each filled cell a block; only the outline of each letter is kept,
+// on the front and back faces, with depth lines at its corners, so the letters read as wireframe solids
+const GLYPHS = {
+  P: ['11110','10001','10001','11110','10000','10000','10000'],
+  A: ['01110','10001','10001','11111','10001','10001','10001'],
+  R: ['11110','10001','10001','11110','10100','10010','10001'],
+  T: ['11111','00100','00100','00100','00100','00100','00100'],
+  I: ['01110','00100','00100','00100','00100','00100','01110'],
+  C: ['01110','10001','10000','10000','10000','10001','01110'],
+  L: ['10000','10000','10000','10000','10000','10000','11111'],
+  E: ['11111','10000','10000','11110','10000','10000','11111'],
+  M: ['10001','11011','10101','10101','10001','10001','10001'],
+  ' ': ['00000','00000','00000','00000','00000','00000','00000'],
+};
+function titleLines(text, depth){
+  const cols = text.length * 6 - 1, rows = 7, fill = new Set();
+  [...text].forEach((ch, n) => (GLYPHS[ch] || GLYPHS[' ']).forEach((row, y) =>
+    [...row].forEach((b, x) => { if (b === '1') fill.add((n * 6 + x) + ',' + y); })));
+  const on = (x, y) => fill.has(x + ',' + y);
+  const hor = new Map(), ver = new Map(), corner = new Set();   // boundary edges, keyed by row / column
+  fill.forEach(k => {
+    const [x, y] = k.split(',').map(Number);
+    if (!on(x, y - 1)) (hor.get(y) || hor.set(y, []).get(y)).push(x);
+    if (!on(x, y + 1)) (hor.get(y + 1) || hor.set(y + 1, []).get(y + 1)).push(x);
+    if (!on(x - 1, y)) (ver.get(x) || ver.set(x, []).get(x)).push(y);
+    if (!on(x + 1, y)) (ver.get(x + 1) || ver.set(x + 1, []).get(x + 1)).push(y);
+  });
+  const segs = [], ox = cols / 2, oy = rows / 2;
+  const P3 = (x, y, z) => [x - ox, oy - y, z];
+  const runs = (list, emit) => { list.sort((a, b) => a - b); let s0 = list[0], prev = list[0];
+    for (let i = 1; i <= list.length; i++){ if (i < list.length && list[i] === prev + 1){ prev = list[i]; continue; }
+      emit(s0, prev + 1); if (i < list.length){ s0 = prev = list[i]; } } };
+  const hpts = new Set(), vpts = new Set();
+  hor.forEach((xs, y) => runs(xs, (a, b) => { for (const z of [0, -depth]) segs.push(P3(a, y, z), P3(b, y, z));
+    for (let x = a; x <= b; x++) hpts.add(x + ',' + y); }));
+  ver.forEach((ys, x) => runs(ys, (a, b) => { for (const z of [0, -depth]) segs.push(P3(x, a, z), P3(x, b, z));
+    for (let y = a; y <= b; y++) vpts.add(x + ',' + y); }));
+  hpts.forEach(k => { if (vpts.has(k)) corner.add(k); });
+  corner.forEach(k => { const [x, y] = k.split(',').map(Number); segs.push(P3(x, y, 0), P3(x, y, -depth)); });
+  return new Float32Array(segs.flat());
+}
+// the vector letters: single strokes on a 4 x 6 grid, like an old vector display
+const STROKES = {
+  P: [[0,6,0,0],[0,0,4,0],[4,0,4,3],[4,3,0,3]],
+  A: [[0,6,0,2],[0,2,2,0],[2,0,4,2],[4,2,4,6],[0,4,4,4]],
+  R: [[0,6,0,0],[0,0,4,0],[4,0,4,3],[4,3,0,3],[1,3,4,6]],
+  T: [[0,0,4,0],[2,0,2,6]],
+  I: [[0,0,4,0],[2,0,2,6],[0,6,4,6]],
+  C: [[4,0,0,0],[0,0,0,6],[0,6,4,6]],
+  L: [[0,0,0,6],[0,6,4,6]],
+  E: [[4,0,0,0],[0,0,0,6],[0,6,4,6],[0,3,3,3]],
+  M: [[0,6,0,0],[0,0,2,2],[2,2,4,0],[4,0,4,6]],
+};
+function vectorLines(text){
+  const w = text.length * 6 - 2, segs = [];
+  [...text].forEach((ch, n) => (STROKES[ch] || []).forEach(([x0, y0, x1, y1]) =>
+    segs.push([n * 6 + x0 - w / 2, 3 - y0, 0], [n * 6 + x1 - w / 2, 3 - y1, 0])));
+  return new Float32Array(segs.flat());
+}
+const titleVAO = gl.createVertexArray(), titleBuf = gl.createBuffer();
+let titleSegs = null, titleStyleBuilt = -1, titleData = new Float32Array(0);
+const sparks = [];
+let sparkT = 1.5;
+function buildTitle(){
+  titleSegs = P.titleStyle >= 0.5 ? titleLines('PARTICLE EMPIRE', P.titleDepth) : vectorLines('PARTICLE EMPIRE');
+  titleStyleBuilt = P.titleStyle >= 0.5 ? 1 : 0;
+  gl.bindVertexArray(titleVAO);
+  gl.bindBuffer(gl.ARRAY_BUFFER, titleBuf);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);  gl.vertexAttribDivisor(0, 1);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 28, 12); gl.vertexAttribDivisor(1, 1);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 28, 24); gl.vertexAttribDivisor(2, 1);
+  gl.bindVertexArray(null);
+}
+buildTitle();
+// Now and then a burst of sparks leaves a point on one of the strokes, flies out and fades.
+function stepSparks(dt){
+  if (P.sparkles > 0 && titleSegs){
+    sparkT -= dt * P.sparkles;
+    if (sparkT <= 0){
+      sparkT = 0.4 + Math.random() * 2.2;
+      const n = titleSegs.length / 6, k = Math.floor(Math.random() * n) * 6, f = Math.random();
+      const o = [0, 1, 2].map(j => titleSegs[k + j] + (titleSegs[k + 3 + j] - titleSegs[k + j]) * f);
+      const count = 3 + Math.floor(Math.random() * 9);
+      for (let i = 0; i < count; i++){
+        const a = Math.random() * TAU, sp = 6 + Math.random() * 14;
+        const life = 0.5 + Math.random() * 1.0;
+        sparks.push({ p: o.slice(), v: [Math.cos(a) * sp, Math.sin(a) * sp + 2, 0], life, age: 0, tw: Math.random() * TAU });
+      }
+    }
+  }
+  for (let i = sparks.length - 1; i >= 0; i--){
+    const s = sparks[i];
+    s.age += dt;
+    if (s.age >= s.life || sparks.length > 300){ sparks.splice(i, 1); continue; }
+    s.v[1] -= dt * 3; s.v[0] *= 1 - dt * 0.8; s.v[1] *= 1 - dt * 0.8;
+    for (let j = 0; j < 2; j++) s.p[j] += s.v[j] * dt;
+  }
+}
+function fillTitle(){
+  const nL = titleSegs.length / 6, need = (nL + sparks.length) * 7;
+  if (titleData.length < need) titleData = new Float32Array(need + 700);
+  let o = 0;
+  for (let i = 0; i < nL; i++){ for (let j = 0; j < 6; j++) titleData[o++] = titleSegs[i * 6 + j]; titleData[o++] = 1; }
+  for (const s of sparks){
+    const fade = 1 - s.age / s.life, tw = 0.6 + 0.4 * Math.sin(s.age * 40 + s.tw);
+    titleData[o++] = s.p[0]; titleData[o++] = s.p[1]; titleData[o++] = 0.01;
+    titleData[o++] = s.p[0] - s.v[0] * 0.07; titleData[o++] = s.p[1] - s.v[1] * 0.07; titleData[o++] = 0.01;
+    titleData[o++] = 3.0 * fade * tw;
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, titleBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, titleData.subarray(0, o), gl.DYNAMIC_DRAW);
+  return o / 7;
+}
 
 // the shell: an icosphere, subdivided evenly so there is no pinching anywhere
 function icosphere(n){
@@ -686,6 +847,7 @@ const S = {
 };
 
 function step(dt){
+  stepSparks(dt);
   const ph = S.phase, rates = [0.11, 0.07, 0.05, 0.13, 0.09, 0.17, 0.23, 0.19];
   for (let i = 0; i < 8; i++) ph[i] = (ph[i] + dt * rates[i] * 2.2) % TAU;
   // tumbling: the spin axis wanders over every direction, about twice as fast as in TouchDesigner.
@@ -796,6 +958,7 @@ function camera(dt){
     side = 0.5 - 0.5 * Math.cos(S.lightPh);
   } else S.lightPh = undefined;
   S.side = side;
+  S.camF = fwd; S.camR = right; S.camU = up;
   const b = Math.PI * (1 - side), ang = (15 + 80 * P.lightAngle) * Math.PI / 180;   // Light Side: 0 left, 0.5 top, 1 right; it stays where it is put
   S.light = [0, 1, 2].map(k => -fwd[k] * Math.cos(ang) + (right[k] * Math.cos(b) + up[k] * Math.sin(b)) * Math.sin(ang));
 }
@@ -951,6 +1114,7 @@ function render(dt){
   gl.uniform1f(progPoints.u('uPointSize'), P.pointSize * Math.min(window.devicePixelRatio || 1, 2));
   gl.bindVertexArray(pointVAO);
   gl.drawArrays(gl.POINTS, 0, pointCount);
+  if (P.title > 0 && titleSegs && S.camF) drawTitle(vp);
   gl.disable(gl.DEPTH_TEST);
   gl.bindVertexArray(emptyVAO);
 
@@ -981,6 +1145,52 @@ function render(dt){
   gl.uniform1f(progScreen.u('uBlack'), P.blackPoint);
   gl.uniform2f(progScreen.u('uRes'), W, H);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// The title floats up and back, beyond the organism, always facing the camera with its top leaning away,
+// swaying and bobbing a little. It writes no distance, so depth of field treats it as far away and softens it.
+function drawTitle(vp){
+  const F = S.camF, Rt = S.camR, U = S.camU, Z = F.map(v => -v);
+  if ((P.titleStyle >= 0.5 ? 1 : 0) !== titleStyleBuilt) buildTitle();
+  const flat = titleStyleBuilt === 0;
+  const sw = flat ? 0 : P.titleSway * (0.10 * Math.sin(tSec * 0.071) + 0.05 * Math.sin(tSec * 0.113 + 1));
+  const R1 = [0, 1, 2].map(k => Rt[k] * Math.cos(sw) + Z[k] * Math.sin(sw));
+  const Z1 = [0, 1, 2].map(k => -Rt[k] * Math.sin(sw) + Z[k] * Math.cos(sw));
+  const tl = (flat ? P.titleTilt : (P.titleTilt || 38) + P.titleSway * 3 * Math.sin(tSec * 0.09)) * Math.PI / 180;
+  const U2 = [0, 1, 2].map(k => U[k] * Math.cos(tl) - Z1[k] * Math.sin(tl));
+  const Z2 = [0, 1, 2].map(k => Z1[k] * Math.cos(tl) + U[k] * Math.sin(tl));
+  const h = P.titleHeight + P.titleSway * 0.12 * Math.sin(tSec * 0.13);
+  const C = [0, 1, 2].map(k => F[k] * P.titleDistance + U[k] * h);
+  const s = P.titleSize;
+  const M = new Float32Array([R1[0] * s, R1[1] * s, R1[2] * s, 0,  U2[0] * s, U2[1] * s, U2[2] * s, 0,
+                              Z2[0] * s, Z2[1] * s, Z2[2] * s, 0,  C[0], C[1], C[2], 1]);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE]);
+  gl.depthMask(false);
+  gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE, gl.ONE);
+  gl.useProgram(progTitle.p);
+  gl.uniformMatrix4fv(progTitle.u('uVP'), false, vp);
+  gl.uniformMatrix4fv(progTitle.u('uM'), false, M);
+  gl.uniform2f(progTitle.u('uRes'), W, H);
+  gl.uniform1f(progTitle.u('uHalo'), P.titleHalo * dpr);
+  gl.uniform1f(progTitle.u('uPx'), dpr * P.titleSoft);
+  gl.uniform3f(progTitle.u('uTitle'), P.titleBright, P.titleGlow, P.titleHalo * dpr);
+  const count = fillTitle(), nL = titleSegs.length / 6;
+  gl.bindVertexArray(titleVAO);
+  gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, nL);
+  if (count > nL){   // the sparks: fatter and brighter, so the blur spreads them into points of light instead of losing them
+    const at = (loc, n, off) => gl.vertexAttribPointer(loc, n, gl.FLOAT, false, 28, nL * 28 + off);
+    gl.bindBuffer(gl.ARRAY_BUFFER, titleBuf);
+    at(0, 3, 0); at(1, 3, 12); at(2, 1, 24);
+    gl.uniform1f(progTitle.u('uPx'), dpr * 2.2);
+    gl.uniform3f(progTitle.u('uTitle'), 2.5, 0.5, P.titleHalo * dpr * 0.6);
+    gl.uniform1f(progTitle.u('uHalo'), P.titleHalo * dpr * 0.6);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count - nL);
+    at(0, 3, 0 - nL * 28); at(1, 3, 12 - nL * 28); at(2, 1, 24 - nL * 28);
+  }
+  gl.disable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD);
+  gl.depthMask(true);
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
 }
 
 // ─── Panel ───

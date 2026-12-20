@@ -26,10 +26,8 @@
     color: var(--amber);
     height: 100vh; overflow: hidden;
     font-size: 10px;
-    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cdefs%3E%3Cfilter id='g' x='-50%25' y='-50%25' width='200%25' height='200%25'%3E%3CfeGaussianBlur in='SourceGraphic' stdDeviation='1.5' result='blur'/%3E%3CfeMerge%3E%3CfeMergeNode in='blur'/%3E%3CfeMergeNode in='blur'/%3E%3CfeMergeNode in='SourceGraphic'/%3E%3C/feMerge%3E%3C/filter%3E%3C/defs%3E%3Cg filter='url(%23g)'%3E%3Crect x='14' y='1' width='4' height='30' fill='%23ffb000'/%3E%3Crect x='1' y='14' width='30' height='4' fill='%23ffb000'/%3E%3C/g%3E%3C/svg%3E") 16 16, crosshair;
   }
-  /* Force plus cursor on all interactive elements — no browser hand */
-  a, button, [role="button"] { cursor: inherit; }
+  a, button, [role="button"] { cursor: pointer; }
   body::before {
     content: ''; position: fixed; inset: 0;
     background: repeating-linear-gradient(0deg, transparent, transparent 1px, rgba(0,0,0,0.10) 1px, rgba(0,0,0,0.10) 3px);
@@ -891,6 +889,25 @@
   .mode:hover { border-color: rgba(255,176,0,0.6); }
   .mode.on { border-color: var(--amber-hi); color: rgba(255,176,0,0.85); box-shadow: 0 0 14px rgba(255,176,0,0.18); }
   .mode.on h3 { background: var(--amber-hi); color: #000; border-bottom-color: var(--amber-hi); }
+  /* Top: the vector title with the menu under it; Status alone on the right */
+  .screen { grid-template-rows: 96px 1fr 32px; }
+  .top-bar { display: grid; grid-template-columns: 200px 1fr 200px; align-items: center; }
+  .vt-head { grid-column: 2; display: flex; flex-direction: column; align-items: center; gap: 12px;
+    animation: vtFlicker 4.3s steps(1) infinite; }
+  .tile-stat { grid-column: 3; align-self: start; height: 62px; }
+  .vt-head a { display: block; line-height: 0; text-decoration: none; padding: 4px 2px; }
+  .vt-head svg { display: block; overflow: visible; }
+  .vt-head path { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+  .vt-title path { stroke: #FFB000; stroke-width: 2.2px; }
+  .vt-title svg { filter: blur(0.5px) drop-shadow(0 0 2px rgba(255,176,0,0.9)) drop-shadow(0 0 10px rgba(255,150,0,0.45)); }
+  .vt-menu { display: flex; gap: 40px; }
+  .vt-menu path { stroke: rgba(255,176,0,0.5); stroke-width: 1.5px; transition: stroke 0.2s; }
+  .vt-menu svg { filter: blur(0.35px) drop-shadow(0 0 2px rgba(255,176,0,0.35)); transition: filter 0.2s; }
+  .vt-menu a:hover path, .vt-menu a.active path { stroke: #FFC23A; }
+  .vt-menu a:hover svg, .vt-menu a.active svg { filter: blur(0.35px) drop-shadow(0 0 2px rgba(255,176,0,1)) drop-shadow(0 0 9px rgba(255,150,0,0.7)); }
+  @keyframes vtFlicker { 0%, 100% { opacity: 1; } 31% { opacity: 0.9; } 32% { opacity: 1; } 67% { opacity: 0.94; } 68% { opacity: 1; } 69% { opacity: 0.88; } 70% { opacity: 1; } }
+  /* The whole screen bends like curved CRT glass (map made in the script at the end) */
+  .screen { filter: url(#crt); }
 </style>
 </head>
 <body>
@@ -899,19 +916,16 @@
 
   <!-- ═══ TOP BAR ═══ -->
   <div class="top-bar">
-    <div class="tile tile-sys">
-      <span class="t-lbl">SYSTEM</span>
-      <span class="t-px">PARTICLE EMPIRE</span>
-      <span class="t-sub">SESSION #0812</span>
+    <!-- The title and the menu, drawn in glowing vector strokes; the title takes you home -->
+    <div class="vt-head">
+      <a href="#" class="cn-item vt-title active" data-view="home" data-vt="PARTICLE EMPIRE" aria-label="Particle Empire, home"></a>
+      <nav class="vt-menu" id="centerNav">
+        <a href="#" class="cn-item" data-view="cinematography" data-vt="CINEMATOGRAPHY" aria-label="Cinematography"></a>
+        <a href="#" class="cn-item" data-view="photography" data-vt="PHOTOGRAPHY" aria-label="Photography"></a>
+        <a href="#" class="cn-item" data-view="sound" data-vt="SOUND" aria-label="Sound"></a>
+        <a href="#" class="cn-item" data-view="about" data-vt="ABOUT" aria-label="About"></a>
+      </nav>
     </div>
-    <!-- MENU: on every screen, a second way in besides the panels -->
-    <nav class="tile tile-menu" id="centerNav">
-      <a href="#" class="cn-item active" data-view="home">HOME</a><span class="cn-sep">/</span>
-      <a href="#" class="cn-item" data-view="cinematography">CINEMATOGRAPHY</a><span class="cn-sep">/</span>
-      <a href="#" class="cn-item" data-view="photography">PHOTOGRAPHY</a><span class="cn-sep">/</span>
-      <a href="#" class="cn-item" data-view="sound">SOUND</a><span class="cn-sep">/</span>
-      <a href="#" class="cn-item" data-view="about">ABOUT</a>
-    </nav>
     <div class="tile tile-stat">
       <span class="t-lbl">STATUS</span>
       <span class="t-val"><span class="tb-dot"></span>CONNECTED</span>
@@ -967,10 +981,6 @@
     <!-- LANDING VIEW -->
     <div class="center-landing" id="landingView">
       <iframe id="accretionFrame" src="accretion.html?embed" title="Accretion"></iframe>
-      <div class="welcome">
-        <h2>PARTICLE EMPIRE</h2>
-        <p>View my <a href="#" class="welcome-link" data-view="cinematography">commercial cinematography</a>, my <a href="#" class="welcome-link" data-view="photography">street photography</a>, or my <a href="#" class="welcome-link" data-view="sound">sound experiments</a>.</p>
-      </div>
       <div class="empire-field">
         <canvas id="empireCv" style="width:100%; height:100%;"></canvas>
       </div>
@@ -1711,61 +1721,6 @@
     raf30(draw);
   })();
 
-  // ═══ PLUS CURSOR ON CARD HOVER ═══
-  (function(){
-    // Draw a plus symbol to a small canvas and use it as a CSS cursor
-    const size = 40;
-    const c = document.createElement('canvas');
-    c.width = size; c.height = size;
-    const ctx = c.getContext('2d');
-    const thick = 3;
-    const arm = 14;
-    const cx = size / 2, cy = size / 2;
-    ctx.fillStyle = 'rgba(255,176,0,1.0)';
-    // horizontal bar
-    ctx.fillRect(cx - arm, cy - thick/2, arm * 2, thick);
-    // vertical bar
-    ctx.fillRect(cx - thick/2, cy - arm, thick, arm * 2);
-    const dataUrl = c.toDataURL();
-    const cursorCSS = `url('${dataUrl}') ${cx} ${cy}, crosshair`;
-
-    document.querySelectorAll('.film-card, .series-card').forEach(card => {
-      card.style.cursor = cursorCSS;
-    });
-  })();
-
-  // ═══ BLINKING PLUS CURSOR on clickable nav elements ═══
-  (function(){
-    const CURSOR_ON  = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cdefs%3E%3Cfilter id='g' x='-50%25' y='-50%25' width='200%25' height='200%25'%3E%3CfeGaussianBlur in='SourceGraphic' stdDeviation='1.5' result='blur'/%3E%3CfeMerge%3E%3CfeMergeNode in='blur'/%3E%3CfeMergeNode in='blur'/%3E%3CfeMergeNode in='SourceGraphic'/%3E%3C/feMerge%3E%3C/filter%3E%3C/defs%3E%3Cg filter='url(%23g)'%3E%3Crect x='14' y='1' width='4' height='30' fill='%23ffb000'/%3E%3Crect x='1' y='14' width='30' height='4' fill='%23ffb000'/%3E%3C/g%3E%3C/svg%3E\") 16 16, crosshair";
-    const CURSOR_OFF = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cdefs%3E%3Cfilter id='g' x='-50%25' y='-50%25' width='200%25' height='200%25'%3E%3CfeGaussianBlur in='SourceGraphic' stdDeviation='1.5' result='blur'/%3E%3CfeMerge%3E%3CfeMergeNode in='blur'/%3E%3CfeMergeNode in='blur'/%3E%3CfeMergeNode in='SourceGraphic'/%3E%3C/feMerge%3E%3C/filter%3E%3C/defs%3E%3Cg filter='url(%23g)'%3E%3Crect x='14' y='1' width='4' height='30' fill='%23ffb00022'/%3E%3Crect x='1' y='14' width='30' height='4' fill='%23ffb00022'/%3E%3C/g%3E%3C/svg%3E\") 16 16, crosshair";
-
-    let blinkOn = true;
-    let blinkInterval = null;
-    let activeEl = null;
-
-    function startBlink(el){
-      activeEl = el;
-      blinkOn = true;
-      el.style.cursor = CURSOR_ON;
-      blinkInterval = setInterval(() => {
-        blinkOn = !blinkOn;
-        if(activeEl) activeEl.style.cursor = blinkOn ? CURSOR_ON : CURSOR_OFF;
-      }, 400);
-    }
-    function stopBlink(el){
-      clearInterval(blinkInterval);
-      blinkInterval = null;
-      if(el) el.style.cursor = '';
-      activeEl = null;
-    }
-
-    const selectors = '.device-panel, .cn-item';
-    document.querySelectorAll(selectors).forEach(el => {
-      el.addEventListener('mouseenter', () => startBlink(el));
-      el.addEventListener('mouseleave', () => stopBlink(el));
-    });
-  })();
-
   // ═══ VIEW SWITCHING ═══
   (function(){
     const landing = document.getElementById('landingView');
@@ -2002,6 +1957,75 @@
   }
   modes.forEach(el => el.addEventListener('click', () => { const w = f.contentWindow; if (w && w.accretionMode) w.accretionMode(el.dataset.mode); showMode(el.dataset.mode); }));
   window.addEventListener('message', e => { if (e.origin === location.origin && e.data && e.data.accretionMode) showMode(e.data.accretionMode); });
+})();
+</script>
+<svg width="0" height="0" style="position:absolute">
+  <filter id="crt" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
+    <feImage id="crtMap" preserveAspectRatio="none" x="0" y="0" result="map"/>
+    <feDisplacementMap in="SourceGraphic" in2="map" id="crtDisp" scale="0" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</svg>
+<script>
+// Vector letters: single strokes on a 4 x 6 grid, drawn as SVG
+(function(){
+  const S = {
+    A: [[0,6,0,2],[0,2,2,0],[2,0,4,2],[4,2,4,6],[0,4,4,4]],
+    B: [[0,0,0,6],[0,0,3,0],[3,0,4,1],[4,1,4,2],[4,2,3,3],[3,3,0,3],[3,3,4,4],[4,4,4,5],[4,5,3,6],[3,6,0,6]],
+    C: [[4,0,0,0],[0,0,0,6],[0,6,4,6]],
+    D: [[0,0,0,6],[0,0,2,0],[2,0,4,2],[4,2,4,4],[4,4,2,6],[2,6,0,6]],
+    E: [[4,0,0,0],[0,0,0,6],[0,6,4,6],[0,3,3,3]],
+    G: [[4,0,0,0],[0,0,0,6],[0,6,4,6],[4,6,4,3],[4,3,2,3]],
+    H: [[0,0,0,6],[4,0,4,6],[0,3,4,3]],
+    I: [[0,0,4,0],[2,0,2,6],[0,6,4,6]],
+    L: [[0,0,0,6],[0,6,4,6]],
+    M: [[0,6,0,0],[0,0,2,2],[2,2,4,0],[4,0,4,6]],
+    N: [[0,6,0,0],[0,0,4,6],[4,6,4,0]],
+    O: [[0,0,4,0],[4,0,4,6],[4,6,0,6],[0,6,0,0]],
+    P: [[0,6,0,0],[0,0,4,0],[4,0,4,3],[4,3,0,3]],
+    R: [[0,6,0,0],[0,0,4,0],[4,0,4,3],[4,3,0,3],[1,3,4,6]],
+    S: [[4,0,0,0],[0,0,0,3],[0,3,4,3],[4,3,4,6],[4,6,0,6]],
+    T: [[0,0,4,0],[2,0,2,6]],
+    U: [[0,0,0,6],[0,6,4,6],[4,6,4,0]],
+    Y: [[0,0,2,2],[4,0,2,2],[2,2,2,6]],
+  };
+  const NS = 'http://www.w3.org/2000/svg';
+  document.querySelectorAll('[data-vt]').forEach(el => {
+    const text = el.dataset.vt, w = text.length * 6 - 2;
+    let d = '';
+    [...text].forEach((ch, n) => (S[ch] || []).forEach(([x0, y0, x1, y1]) => { d += `M${n * 6 + x0} ${y0}L${n * 6 + x1} ${y1}`; }));
+    const svg = document.createElementNS(NS, 'svg');
+    const h = el.classList.contains('vt-title') ? 30 : 12;
+    svg.setAttribute('viewBox', `0 0 ${w} 6`);
+    svg.setAttribute('height', h); svg.setAttribute('width', (h * w / 6).toFixed(1));
+    const path = document.createElementNS(NS, 'path'); path.setAttribute('d', d);
+    svg.appendChild(path); el.appendChild(svg);
+  });
+})();
+// The bend: a displacement map that makes each point show what lies a little further out from the center,
+// more so toward the corners, the way curved CRT glass looks
+(function(){
+  const BEND = 0.035;
+  const img = document.getElementById('crtMap'), disp = document.getElementById('crtDisp');
+  const screen = document.querySelector('.screen');
+  function build(){
+    const W = screen.clientWidth, H = screen.clientHeight;
+    const maxOff = BEND * 2 * Math.max(W, H) / 2 + 2, scale = maxOff * 2;
+    const cw = 256, ch = 160, c = document.createElement('canvas'); c.width = cw; c.height = ch;
+    const ctx = c.getContext('2d'), im = ctx.createImageData(cw, ch);
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++){
+      const dx = (x + 0.5) / cw * 2 - 1, dy = (y + 0.5) / ch * 2 - 1, r2 = dx * dx + dy * dy;
+      const ox = dx * BEND * r2 * W / 2, oy = dy * BEND * r2 * H / 2, i = (y * cw + x) * 4;
+      im.data[i] = Math.round(255 * (0.5 + ox / scale));
+      im.data[i + 1] = Math.round(255 * (0.5 + oy / scale));
+      im.data[i + 2] = 128; im.data[i + 3] = 255;
+    }
+    ctx.putImageData(im, 0, 0);
+    img.setAttribute('href', c.toDataURL());
+    img.setAttribute('width', W); img.setAttribute('height', H);
+    disp.setAttribute('scale', scale.toFixed(1));
+  }
+  build();
+  let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(build, 150); });
 })();
 </script>
 </body>
